@@ -36,7 +36,7 @@ use lsdocs_doctree::{Document, Metadata, Span, Value};
 /// Protocol version spoken by this crate: `MAJOR.MINOR`, with `-rc.N` for
 /// a release candidate. See [`compatible`] and "Versions" in
 /// `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "1.0-rc.0";
+pub const PROTOCOL_VERSION: &str = "1.0-rc.1";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk: the same
 /// major version, and, if either is a release candidate, the very same
@@ -166,17 +166,12 @@ pub struct ProgramInfo {
     pub version: String,
 }
 
-/// Site-wide settings plugins may need, e.g. for building links.
+/// The project being built: the directory holding `lsdocs.toml`, its
+/// sources and their files.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct SiteInfo {
-    /// Site title.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    /// URL or path prefix the site is served from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base_url: Option<String>,
-    /// Absolute path of the site's directory (where `lsdocs.toml` is).
+pub struct ProjectInfo {
+    /// Absolute path of the project directory (where `lsdocs.toml` is).
     /// Resolve relative paths from plugin settings against this, not the
     /// process's working directory: builtin plugins run inside the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -192,6 +187,18 @@ pub struct SiteInfo {
     pub files: Vec<String>,
 }
 
+/// What the rendered site is, e.g. for building links.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SiteInfo {
+    /// Site title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// URL or path prefix the site is served from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+}
+
 /// Parameters of [`request::Initialize`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -200,7 +207,10 @@ pub struct InitializeParams {
     pub protocol_version: String,
     /// The host.
     pub host: ProgramInfo,
-    /// The site being built.
+    /// The project being built.
+    #[serde(default)]
+    pub project: ProjectInfo,
+    /// The site the project renders to.
     #[serde(default)]
     pub site: SiteInfo,
     /// Where the plugin's settings are.
@@ -208,9 +218,9 @@ pub struct InitializeParams {
     pub config: ConfigInfo,
 }
 
-/// Where a plugin's settings are: the site's `.config/` directory, whose
+/// Where a plugin's settings are: the project's `.config/` directory, whose
 /// layout is the plugin's business (the recommended one is
-/// `<vendor>/<name>/`), and the plugin's name in the site config.
+/// `<vendor>/<name>/`), and the plugin's name in the project config.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ConfigInfo {
@@ -218,7 +228,7 @@ pub struct ConfigInfo {
     /// not it exists.
     #[serde(default)]
     pub dir: String,
-    /// The plugin's name in the site config (`name = "..."`), so that two
+    /// The plugin's name in the project config (`name = "..."`), so that two
     /// instances of a plugin can keep separate settings.
     #[serde(default)]
     pub name: String,
@@ -264,7 +274,7 @@ pub struct Capabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_concurrency: Option<u32>,
     /// Present if the plugin's results may be cached: they depend only on
-    /// the request, the site settings, the plugin's name, version and
+    /// the request, the project settings, the plugin's name, version and
     /// options, and this key. A plugin that reads anything else (say, a
     /// template file its options name) puts a digest of it in the key, so
     /// the cache is invalidated when that changes. Omitted means never
@@ -471,9 +481,60 @@ pub struct ParseParams {
     /// The file's text.
     pub text: String,
     /// The directives and roles plugins declared ([`Capabilities::syntax`]),
-    /// for parsers that support syntax extensions.
+    /// for parsers that support syntax extensions. Sent for fragments too.
     #[serde(default, skip_serializing_if = "Syntax::is_empty")]
     pub syntax: Syntax,
+    /// Present when `text` is a piece of a document rather than a whole
+    /// file (sent through [`request::HostParse`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fragment: Option<Fragment>,
+    /// Where `text` really comes from, when that is not `source`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+}
+
+/// A request to parse a piece of a document. The result's
+/// `document.children` are the nodes, to be inserted where the text was;
+/// the document's metadata is not read. The host does not normalize a
+/// fragment's ids or link targets: that happens on the document it ends up
+/// in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Fragment {
+    /// What kind of nodes to return.
+    #[serde(default)]
+    pub context: FragmentContext,
+}
+
+/// What kind of nodes a fragment parse returns.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum FragmentContext {
+    /// Block nodes. Headings make sections as in a document; they nest
+    /// under the section the fragment is inserted into.
+    #[default]
+    Block,
+    /// Inline nodes only. A parser that only makes blocks returns the
+    /// children of the one paragraph it made.
+    Inline,
+}
+
+/// Where parsed text comes from, for diagnostics: a file other than the
+/// document being parsed (an included file, a doc comment's source file),
+/// or a place inside it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Origin {
+    /// The file the text comes from, as a [`Diagnostic`]'s `source` names
+    /// it: relative to the source directory, or absolute for a file outside
+    /// it (a doc comment's source file). Diagnostics about the text name it
+    /// as their `source`.
+    pub source: String,
+    /// Byte offset of the text in `source`. Diagnostic spans are this plus
+    /// the span in the text; node spans stay relative to the text.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: u32,
 }
 
 /// Parameters of [`request::HostParse`].
@@ -483,11 +544,22 @@ pub struct HostParseParams {
     /// The extension of the files whose parser should parse the text,
     /// without the dot, e.g. `"md"` or `"rst"`.
     pub extension: String,
+    /// The name of the parser plugin to use (its `name` in the project
+    /// config); it must parse `extension`. Omitted: the first parser in
+    /// config order that takes `extension`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parser: Option<String>,
     /// The source path to give the parsed document (and its diagnostics),
     /// usually the document the text will be part of.
     pub source: String,
     /// The text.
     pub text: String,
+    /// Present to parse a piece of a document; see [`Fragment`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fragment: Option<Fragment>,
+    /// Where `text` really comes from; see [`Origin`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
 }
 
 /// Result of [`request::Parse`].
@@ -500,8 +572,8 @@ pub struct ParseResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
     /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the site directory
-    /// (`site.root`), with `/` separators. A cached result is only reused
+    /// files: absolute paths, or paths relative to the project directory
+    /// (`project.root`), with `/` separators. A cached result is only reused
     /// while they are unchanged (a file that did not exist must still not
     /// exist), and `lsdocs serve` rebuilds when they change. List files
     /// looked for but missing too.
@@ -528,8 +600,8 @@ pub struct ParseTransformEachResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
     /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the site directory
-    /// (`site.root`), with `/` separators. A cached result is only reused
+    /// files: absolute paths, or paths relative to the project directory
+    /// (`project.root`), with `/` separators. A cached result is only reused
     /// while they are unchanged (a file that did not exist must still not
     /// exist), and `lsdocs serve` rebuilds when they change. List files
     /// looked for but missing too.
@@ -562,8 +634,8 @@ pub struct ParseTransformAllResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
     /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the site directory
-    /// (`site.root`), with `/` separators. A cached result is only reused
+    /// files: absolute paths, or paths relative to the project directory
+    /// (`project.root`), with `/` separators. A cached result is only reused
     /// while they are unchanged (a file that did not exist must still not
     /// exist), and `lsdocs serve` rebuilds when they change. List files
     /// looked for but missing too.
@@ -596,8 +668,8 @@ pub struct RenderTransformEachResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
     /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the site directory
-    /// (`site.root`), with `/` separators. A cached result is only reused
+    /// files: absolute paths, or paths relative to the project directory
+    /// (`project.root`), with `/` separators. A cached result is only reused
     /// while they are unchanged (a file that did not exist must still not
     /// exist), and `lsdocs serve` rebuilds when they change. List files
     /// looked for but missing too.
@@ -702,7 +774,8 @@ pub struct Diagnostic {
     pub severity: Severity,
     /// What is wrong.
     pub message: String,
-    /// Source file the problem is in, relative to the source directory.
+    /// Source file the problem is in, relative to the source directory, or
+    /// absolute for a file outside it (see [`Origin`]); `/` separators.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// Where in `source` the problem is.
@@ -913,5 +986,33 @@ mod tests {
         })
         .unwrap();
         assert_eq!(all["all"], true);
+    }
+
+    #[test]
+    fn fragment_fields_are_optional() {
+        let params: HostParseParams = serde_json::from_value(serde_json::json!({
+            "extension": "md", "source": "a.md", "text": "x"
+        }))
+        .unwrap();
+        assert_eq!(params.parser, None);
+        assert_eq!(params.fragment, None);
+        assert_eq!(params.origin, None);
+
+        let fragment: Fragment = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(fragment.context, FragmentContext::Block);
+        let origin: Origin =
+            serde_json::from_value(serde_json::json!({"source": "/a.rs"})).unwrap();
+        assert_eq!(origin.offset, 0);
+        assert_eq!(
+            serde_json::to_value(&origin).unwrap(),
+            serde_json::json!({"source": "/a.rs"})
+        );
+        let inline = Fragment {
+            context: FragmentContext::Inline,
+        };
+        assert_eq!(
+            serde_json::to_value(inline).unwrap(),
+            serde_json::json!({"context": "inline"})
+        );
     }
 }

@@ -54,7 +54,7 @@
           "$ref": "#/$defs/Severity"
         },
         "source": {
-          "description": "Source file the problem is in, relative to the source directory.",
+          "description": "Source file the problem is in, relative to the source directory, or\nabsolute for a file outside it (see [`Origin`]); `/` separators.",
           "type": [
             "string",
             "null"

@@ -16,12 +16,17 @@
       "description": "The host.",
       "$ref": "#/$defs/ProgramInfo"
     },
+    "project": {
+      "description": "The project being built.",
+      "$ref": "#/$defs/ProjectInfo",
+      "default": {}
+    },
     "protocol_version": {
       "description": "Protocol version the host speaks, e.g. `\"1.0\"`.",
       "type": "string"
     },
     "site": {
-      "description": "The site being built.",
+      "description": "The site the project renders to.",
       "$ref": "#/$defs/SiteInfo",
       "default": {}
     }
@@ -32,7 +37,7 @@
   ],
   "$defs": {
     "ConfigInfo": {
-      "description": "Where a plugin's settings are: the site's `.config/` directory, whose\nlayout is the plugin's business (the recommended one is\n`<vendor>/<name>/`), and the plugin's name in the site config.",
+      "description": "Where a plugin's settings are: the project's `.config/` directory, whose\nlayout is the plugin's business (the recommended one is\n`<vendor>/<name>/`), and the plugin's name in the project config.",
       "type": "object",
       "properties": {
         "dir": {
@@ -41,7 +46,7 @@
           "default": ""
         },
         "name": {
-          "description": "The plugin's name in the site config (`name = \"...\"`), so that two\ninstances of a plugin can keep separate settings.",
+          "description": "The plugin's name in the project config (`name = \"...\"`), so that two\ninstances of a plugin can keep separate settings.",
           "type": "string",
           "default": ""
         }
@@ -65,17 +70,10 @@
         "version"
       ]
     },
-    "SiteInfo": {
-      "description": "Site-wide settings plugins may need, e.g. for building links.",
+    "ProjectInfo": {
+      "description": "The project being built: the directory holding `lsdocs.toml`, its\nsources and their files.",
       "type": "object",
       "properties": {
-        "base_url": {
-          "description": "URL or path prefix the site is served from.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "files": {
           "description": "Every file under the source directory (documents and static assets\nalike), relative to it with `/` separators, sorted. Lets transformers\ncheck links to files that are not documents, such as images.",
           "type": "array",
@@ -84,7 +82,7 @@
           }
         },
         "root": {
-          "description": "Absolute path of the site's directory (where `lsdocs.toml` is).\nResolve relative paths from plugin settings against this, not the\nprocess's working directory: builtin plugins run inside the host.",
+          "description": "Absolute path of the project directory (where `lsdocs.toml` is).\nResolve relative paths from plugin settings against this, not the\nprocess's working directory: builtin plugins run inside the host.",
           "type": [
             "string",
             "null"
@@ -92,6 +90,19 @@
         },
         "source_dir": {
           "description": "Absolute path of the source directory, which document `source`\npaths are relative to (e.g. for parsers that read included files).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "SiteInfo": {
+      "description": "What the rendered site is, e.g. for building links.",
+      "type": "object",
+      "properties": {
+        "base_url": {
+          "description": "URL or path prefix the site is served from.",
           "type": [
             "string",
             "null"

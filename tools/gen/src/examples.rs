@@ -12,11 +12,12 @@ use lsdocs_doctree::{
 };
 use lsdocs_protocol::{
     ArgumentSyntax, CancelParams, Capabilities, ConfigInfo, ContentSyntax, Diagnostic,
-    DiagnosticsParams, DirectiveSyntax, HostParseParams, InitializeParams, InitializeResult,
-    LogLevel, LogParams, OptionSyntax, OutputFile, PROTOCOL_VERSION, ParseCapability, ParseParams,
-    ParseResult, ParseTransformAllParams, ParseTransformAllResult, ParseTransformEachParams,
-    ParseTransformEachResult, ProgramInfo, ProgressParams, RenderCapability, RenderParams,
-    RenderResult, RenderTransformAllParams, RenderTransformAllResult, RenderTransformEachParams,
+    DiagnosticsParams, DirectiveSyntax, Fragment, FragmentContext, HostParseParams,
+    InitializeParams, InitializeResult, LogLevel, LogParams, OptionSyntax, Origin, OutputFile,
+    PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult, ParseTransformAllParams,
+    ParseTransformAllResult, ParseTransformEachParams, ParseTransformEachResult, ProgramInfo,
+    ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult,
+    RenderTransformAllParams, RenderTransformAllResult, RenderTransformEachParams,
     RenderTransformEachResult, RenderedPage, RoleSyntax, Severity, SiteInfo, Syntax,
     TransformCapability,
 };
@@ -258,8 +259,8 @@ pub struct Messages {
     pub parse_result: ParseResult,
     pub collect_params: ParseTransformEachParams,
     pub collect_result: ParseTransformEachResult,
-    pub site_parse_params: HostParseParams,
-    pub site_parse_result: ParseResult,
+    pub host_parse_params: HostParseParams,
+    pub host_parse_result: ParseResult,
     pub collected_params: ParseTransformAllParams,
     pub collected_result: ParseTransformAllResult,
     pub apply_params: RenderTransformEachParams,
@@ -291,12 +292,14 @@ impl Messages {
                     name: "lsdocs".into(),
                     version: "0.1.0".into(),
                 },
-                site: SiteInfo {
-                    title: Some("My Docs".into()),
-                    base_url: Some("/docs/".into()),
+                project: ProjectInfo {
                     root: Some("/home/me/my-docs".into()),
                     source_dir: Some("/home/me/my-docs/docs".into()),
                     files: vec!["guide.md".into(), "img/logo.svg".into(), "index.md".into()],
+                },
+                site: SiteInfo {
+                    title: Some("My Docs".into()),
+                    base_url: Some("/docs/".into()),
                 },
                 config: ConfigInfo {
                     dir: "/home/me/my-docs/.config".into(),
@@ -331,6 +334,8 @@ impl Messages {
                 source: doc.source.clone(),
                 text: "# Getting started\n\nInstall `lsdocs`, ...\n".into(),
                 syntax: example_syntax(),
+                fragment: None,
+                origin: None,
             },
             parse_result: ParseResult {
                 document: doc.clone(),
@@ -345,12 +350,20 @@ impl Messages {
                 diagnostics: vec![],
                 dependencies: vec![],
             },
-            site_parse_params: HostParseParams {
+            host_parse_params: HostParseParams {
                 extension: "md".into(),
+                parser: Some("markdown".into()),
                 source: "api/lsdocs.md".into(),
                 text: "Builds the *site*.".into(),
+                fragment: Some(Fragment {
+                    context: FragmentContext::Block,
+                }),
+                origin: Some(Origin {
+                    source: "/home/me/my-docs/src/lib.rs".into(),
+                    offset: 1204,
+                }),
             },
-            site_parse_result: ParseResult {
+            host_parse_result: ParseResult {
                 document: {
                     let mut d = Document::new("api/lsdocs.md");
                     d.children = vec![

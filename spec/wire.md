@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **release candidate, protocol version `1.0-rc.0`**. See
+Status: **release candidate, protocol version `1.0-rc.1`**. See
 [Versions](#versions) for what may still change.
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -19,7 +19,7 @@ phases in order, and writes the output.
 ## Versions
 
 The protocol version is `MAJOR.MINOR`, with `-rc.N` appended for a release
-candidate (`1.0-rc.0`). The host and the plugin each state theirs in the
+candidate (`1.0-rc.1`). The host and the plugin each state theirs in the
 handshake; the host ends the session if they are not compatible:
 
 - Two release versions are compatible if their major versions are equal.
@@ -45,7 +45,7 @@ above.
 
 ## Running a plugin
 
-A site's `lsdocs.toml` lists its plugins in order:
+A project's `lsdocs.toml` lists its plugins in order:
 
 ```toml
 [[plugins]]
@@ -63,7 +63,7 @@ Its settings are not there but in its own files under `.config/` (see
 `runtime = "node"` with `entry` (run as `node <entry>`; `LSDOCS_NODE` if
 set). First-party plugins use `builtin = "<name>"` and run inside the host.
 
-The host starts the program with the site's directory (where `lsdocs.toml`
+The host starts the program with the project directory (where `lsdocs.toml`
 is) as its working directory. The plugin's stderr is passed through to the
 user, so it is the place for stray output. The plugin has 30 seconds to
 answer `initialize`, and 5 seconds to exit after `exit` before it is
@@ -178,11 +178,12 @@ phase the plugin does not support is omitted:
 ## Lifecycle
 
 1. Host -> plugin request `initialize`, with the host's protocol version,
-   the site (title, base URL, the site and source directories, every source
-   file) and `config` (see [Configuration](#configuration)). The plugin
-   answers with its protocol version, name, version, capabilities and the
-   `config_files` it read its settings from. The host ends the connection
-   if the versions are not compatible.
+   the project (its directory, the source directory, every source file),
+   the site (title, base URL) and `config` (see
+   [Configuration](#configuration)). The plugin answers with its protocol
+   version, name, version, capabilities and the `config_files` it read its
+   settings from. The host ends the connection if the versions are not
+   compatible.
 2. Host -> plugin notification `initialized`.
 3. The build, one phase at a time:
    1. `parse` for each file the plugin parses: its path (relative to the
@@ -198,9 +199,10 @@ phase the plugin does not support is omitted:
       `source` path no other document has: the host normalizes them,
       sets `generated: true` in their `metadata` (replacing any value the
       plugin gave), so renderers can tell they have no source file, and
-      adds them to the site, so they go through `render/transform/each`, the later
-      transformers and rendering like the others. A generated document
-      whose path is taken (or not a safe relative path) is an error. Then
+      adds them to the project, so they go through
+      `render/transform/each`, the later transformers and rendering like
+      the others. A generated document whose path is taken (or not a safe
+      relative path) is an error. Then
       `render/transform/each` for each document, which returns the document,
       changed or not; its `collected` field is null over the wire (the
       official SDKs fill it in from `parse/transform/all`).
@@ -215,12 +217,19 @@ phase the plugin does not support is omitted:
 
    The plugin may send `log`, `progress` and `diagnostics` notifications at
    any time. While it handles a phase request it may send `host/parse`
-   requests: the host parses the text with the first parser (in config
-   order) taking files of the given `extension`, giving it the site's
-   syntax extensions, and answers with that parser's result, not
-   normalized. A plugin uses it for text in a markup it does not parse
-   itself, such as doc comments. (A plugin that parses and asks for its
-   own extension while at its `max_concurrency` would wait forever.)
+   requests, `parse` included: the host parses the text with the parser
+   named by `parser`, or else the first parser (in config order) taking
+   files of the given `extension` (`files` globs are not consulted),
+   giving it the declared syntax and any `fragment` and `origin`, and
+   answers with that parser's result, not normalized. A plugin uses it
+   for text in a markup it does not parse itself, such as doc comments or
+   an included file in another markup; see [Fragments](#fragments).
+   The host cannot tell which request a `host/parse` is made for, so it
+   does not limit how deep they nest: a parser that hands included files
+   to other parsers guards against include cycles itself. (A plugin that
+   parses and asks for its own extension while at its `max_concurrency`
+   would wait forever, as would two parsers asking each other while both
+   are at theirs.)
 4. Host -> plugin request `shutdown`, then notification `exit`. The plugin
    exits; closing the stream also ends the session.
 
@@ -259,11 +268,39 @@ transformer or renderer works with any parser:
   `footnote_reference` / `footnote_definition`, `math`, `figure` (with an
   optional `caption` last), and `anchor` (an id with no content). Anything
   else is `custom` with a plugin-defined `kind`.
-- A `link` to something in the site may carry a `target`: `document`
+- A `link` to something in the project may carry a `target`: `document`
   (source path) and/or `anchor`, or an unresolved `label`. Renderers use the
   target, not the `url`, to build the output link.
 - `span`s are byte offsets into the document's source text, `end`
   exclusive.
+
+## Fragments
+
+`parse` and `host/parse` may carry `fragment`: the text is a piece of a
+document, not a whole file, and the result's `document.children` are the
+nodes to insert where the text was (the document's `metadata` is not
+read). `fragment.context` says which nodes:
+
+- `"block"` (the default): block nodes. Headings make sections as in a
+  document, and they nest under the section the fragment is inserted
+  into.
+- `"inline"`: inline nodes only. A parser that can only make blocks
+  returns the children of the one paragraph it made.
+
+The host does not normalize a fragment's ids or link targets; that
+happens on the document it ends up in.
+
+`origin` says where the text really comes from when that is not
+`source`: `origin.source` names the file as a diagnostic's `source` does
+(relative to the source directory, or absolute for a file outside it,
+such as a doc comment's source file), and `origin.offset` is the text's
+byte offset in it. The parser reports diagnostics about the text with
+`origin.source` and spans shifted by `origin.offset`. Node spans stay
+relative to the text; the caller, who knows where the text sits in its
+own document, remaps them.
+
+Directives and roles plugins declared apply to fragments as to
+documents.
 
 ## Syntax extensions
 
@@ -361,13 +398,13 @@ work finished first; the canceller ignores it.
 
 ## Configuration
 
-A plugin's settings are its own files, under the site's `.config/`
-directory (next to the site config file), in any format; the host does
+A plugin's settings are its own files, under the project's `.config/`
+directory (next to the project config file), in any format; the host does
 not interpret them (it only digests the files a plugin names, below), and
 lays down nothing about what is inside `.config/`.
 `initialize` gives the plugin `config`: `dir`, the absolute path of
 `.config/` (whether or not it exists), and `name`, the plugin's name in
-the site config, so two instances of a plugin can keep separate
+the project config, so two instances of a plugin can keep separate
 settings (the recommended layout is `<vendor>/<name>/`; lsdocs' own
 plugins read `lsdocs/<name>/settings.toml`). The plugin answers with
 `config_files`: the files it read, relative to `.config/` or absolute,
@@ -382,7 +419,7 @@ settings fails `initialize`.
 
 ## Caching
 
-A plugin whose results depend only on the request, the site settings and
+A plugin whose results depend only on the request, the project settings and
 its name, version and settings files (`config_files`) may say so with `cache` in its capabilities:
 a string covering any other input it reads (for example a digest of a
 template file), or `""` if there is none. The host may then reuse an
@@ -393,10 +430,10 @@ reported again; notifications sent while producing it are not.
 Results of `parse`, `parse/transform/each`, `render/transform/each` and
 `parse/transform/all` may list `dependencies`: files they depend on
 besides the request (included files, the source code of generated pages),
-as absolute paths or relative to the site directory. A cached result is
+as absolute paths or relative to the project directory. A cached result is
 reused only while each is unchanged (one that was missing must still be
 missing), and `lsdocs serve` rebuilds when one changes, even outside the
-site directory.
+project directory.
 
 ## Example session
 
@@ -404,11 +441,11 @@ A parser plugin's session, with MessagePack values written as JSON (the
 `initialize` params are shortened):
 
 ```
-host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.0",
+host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.1",
           "host": {"name": "lsdocs", "version": "0.1.0"},
-          "site": {"root": "/home/me/site", "files": ["index.txt"]},
-          "config": {"dir": "/home/me/site/.config", "name": "txt"}}]]
-plugin -> [1, 0, null, {"protocol_version": "1.0-rc.0",
+          "project": {"root": "/home/me/docs", "files": ["index.txt"]},
+          "config": {"dir": "/home/me/docs/.config", "name": "txt"}}]]
+plugin -> [1, 0, null, {"protocol_version": "1.0-rc.1",
           "plugin": {"name": "parser-txt", "version": "1.0.0"},
           "capabilities": {"parse": {"extensions": ["txt"]}, "cache": ""}}]
 host -> [2, "initialized", []]

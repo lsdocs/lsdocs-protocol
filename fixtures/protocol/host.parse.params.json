@@ -1,5 +1,13 @@
 {
   "extension": "md",
+  "parser": "markdown",
   "source": "api/lsdocs.md",
-  "text": "Builds the *site*."
+  "text": "Builds the *site*.",
+  "fragment": {
+    "context": "block"
+  },
+  "origin": {
+    "source": "/home/me/my-docs/src/lib.rs",
+    "offset": 1204
+  }
 }

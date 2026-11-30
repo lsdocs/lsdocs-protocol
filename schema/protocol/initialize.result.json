@@ -50,7 +50,7 @@
       "type": "object",
       "properties": {
         "cache": {
-          "description": "Present if the plugin's results may be cached: they depend only on\nthe request, the site settings, the plugin's name, version and\noptions, and this key. A plugin that reads anything else (say, a\ntemplate file its options name) puts a digest of it in the key, so\nthe cache is invalidated when that changes. Omitted means never\ncache.",
+          "description": "Present if the plugin's results may be cached: they depend only on\nthe request, the project settings, the plugin's name, version and\noptions, and this key. A plugin that reads anything else (say, a\ntemplate file its options name) puts a digest of it in the key, so\nthe cache is invalidated when that changes. Omitted means never\ncache.",
           "type": [
             "string",
             "null"

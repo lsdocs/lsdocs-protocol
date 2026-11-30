@@ -74,7 +74,7 @@ These are what other languages rely on; breaking them breaks plugins.
 - Document nodes are internally tagged: `{"type": "heading", ...}`.
 - Binary data is msgpack `bin` (`serde_bytes`). No msgpack `ext` types.
 - msgpack-rpc params are an argument array: `[]` or `[params]`.
-- `PROTOCOL_VERSION` is `"1.0-rc.0"` and must match exactly until 1.0.
+- `PROTOCOL_VERSION` is `"1.0-rc.1"` and must match exactly until 1.0.
   After 1.0, changes within a major version are additive only.
 
 After changing protocol types: `nur gen`, check the fixture diff, and
