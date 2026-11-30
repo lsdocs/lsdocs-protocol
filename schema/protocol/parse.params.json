@@ -4,12 +4,34 @@
   "description": "Parameters of [`request::Parse`].",
   "type": "object",
   "properties": {
+    "fragment": {
+      "description": "Present when `text` is a piece of a document rather than a whole\nfile (sent through [`request::HostParse`]).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Fragment"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "origin": {
+      "description": "Where `text` really comes from, when that is not `source`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Origin"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "source": {
       "description": "Path of the file relative to the source directory, with `/`\nseparators. Becomes the document's `source`.",
       "type": "string"
     },
     "syntax": {
-      "description": "The directives and roles plugins declared ([`Capabilities::syntax`]),\nfor parsers that support syntax extensions.",
+      "description": "The directives and roles plugins declared ([`Capabilities::syntax`]),\nfor parsers that support syntax extensions. Sent for fragments too.",
       "$ref": "#/$defs/Syntax"
     },
     "text": {
@@ -101,6 +123,32 @@
         "name"
       ]
     },
+    "Fragment": {
+      "description": "A request to parse a piece of a document. The result's\n`document.children` are the nodes, to be inserted where the text was;\nthe document's metadata is not read. The host does not normalize a\nfragment's ids or link targets: that happens on the document it ends up\nin.",
+      "type": "object",
+      "properties": {
+        "context": {
+          "description": "What kind of nodes to return.",
+          "$ref": "#/$defs/FragmentContext",
+          "default": "block"
+        }
+      }
+    },
+    "FragmentContext": {
+      "description": "What kind of nodes a fragment parse returns.",
+      "oneOf": [
+        {
+          "description": "Block nodes. Headings make sections as in a document; they nest\nunder the section the fragment is inserted into.",
+          "type": "string",
+          "const": "block"
+        },
+        {
+          "description": "Inline nodes only. A parser that only makes blocks returns the\nchildren of the one paragraph it made.",
+          "type": "string",
+          "const": "inline"
+        }
+      ]
+    },
     "OptionSyntax": {
       "description": "What a directive option takes.",
       "oneOf": [
@@ -119,6 +167,25 @@
           "type": "string",
           "const": "required"
         }
+      ]
+    },
+    "Origin": {
+      "description": "Where parsed text comes from, for diagnostics: a file other than the\ndocument being parsed (an included file, a doc comment's source file),\nor a place inside it.",
+      "type": "object",
+      "properties": {
+        "offset": {
+          "description": "Byte offset of the text in `source`. Diagnostic spans are this plus\nthe span in the text; node spans stay relative to the text.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "source": {
+          "description": "The file the text comes from, as a [`Diagnostic`]'s `source` names\nit: relative to the source directory, or absolute for a file outside\nit (a doc comment's source file). Diagnostics about the text name it\nas their `source`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
       ]
     },
     "RoleSyntax": {

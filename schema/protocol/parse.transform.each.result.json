@@ -9,7 +9,7 @@
       "default": null
     },
     "dependencies": {
-      "description": "Files the result depends on besides the request, such as included\nfiles: absolute paths, or paths relative to the site directory\n(`site.root`), with `/` separators. A cached result is only reused\nwhile they are unchanged (a file that did not exist must still not\nexist), and `lsdocs serve` rebuilds when they change. List files\nlooked for but missing too.",
+      "description": "Files the result depends on besides the request, such as included\nfiles: absolute paths, or paths relative to the project directory\n(`project.root`), with `/` separators. A cached result is only reused\nwhile they are unchanged (a file that did not exist must still not\nexist), and `lsdocs serve` rebuilds when they change. List files\nlooked for but missing too.",
       "type": "array",
       "items": {
         "type": "string"
@@ -44,7 +44,7 @@
           "$ref": "#/$defs/Severity"
         },
         "source": {
-          "description": "Source file the problem is in, relative to the source directory.",
+          "description": "Source file the problem is in, relative to the source directory, or\nabsolute for a file outside it (see [`Origin`]); `/` separators.",
           "type": [
             "string",
             "null"
