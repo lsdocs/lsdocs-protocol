@@ -1,8 +1,11 @@
 # Proposal: parser interop (fragments, named parsers, project/site)
 
 Status: wire changes implemented in protocol `1.0-rc.1` (see
-`spec/wire.md`, "Fragments"); plugin changes not started. Every wire
-change here ships in one break.
+`spec/wire.md`, "Fragments"). Implemented since: the SDK's
+`fragment` helpers, `{eval-rst}` in parser-myst, `include :parser:` in
+lsdocs-rst and parser-rst (with an inclusion-cycle guard in parser-rst,
+keyed by page and file). Not started: the Markdown dialects and apidoc's
+switch to them.
 
 ## Why
 
