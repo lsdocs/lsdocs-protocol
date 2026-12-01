@@ -282,8 +282,10 @@ nodes to insert where the text was (the document's `metadata` is not
 read). `fragment.context` says which nodes:
 
 - `"block"` (the default): block nodes. Headings make sections as in a
-  document, and they nest under the section the fragment is inserted
-  into.
+  document of their own, titled from level 1. The caller nests them
+  under the section the fragment is inserted into, renumbering their
+  titles so the highest is one level below that section's title (or 1 at
+  the top level), the others at the same distance from it, none past 6.
 - `"inline"`: inline nodes only. A parser that can only make blocks
   returns the children of the one paragraph it made.
 
