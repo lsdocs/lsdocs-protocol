@@ -1146,6 +1146,34 @@
           ]
         },
         {
+          "description": "A cross-reference no plugin has resolved yet, e.g. `:py:func:` to an\nobject documented elsewhere. Resolvers replace it with a link, or\nleave it for a later one; the host reports and unwraps what is left.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pending_reference"
+            }
+          },
+          "$ref": "#/$defs/PendingReference",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "An anchor naming a documented object (domain, kind, name), so that\ninventories of the site can list it. Otherwise like\n[`Node::Anchor`].",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "object_target"
+            }
+          },
+          "$ref": "#/$defs/ObjectTarget",
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "A node kind defined by a plugin rather than by lsdocs.",
           "type": "object",
           "properties": {
@@ -1159,6 +1187,52 @@
             "type"
           ]
         }
+      ]
+    },
+    "ObjectTarget": {
+      "description": "See [`Node::ObjectTarget`].",
+      "type": "object",
+      "properties": {
+        "display": {
+          "description": "A display name, if it differs from `name` (a section's title,\nsay).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "domain": {
+          "description": "The domain: `py`, `cpp`, `std`, ...",
+          "type": "string"
+        },
+        "id": {
+          "description": "The anchor identifier, as [`Anchor::id`].",
+          "type": "string"
+        },
+        "kind": {
+          "description": "The object type as inventories name it: `function`, `class`,\n`label`, `term`, ...",
+          "type": "string"
+        },
+        "name": {
+          "description": "The fully qualified name, e.g. `os.path.join`.",
+          "type": "string"
+        },
+        "span": {
+          "description": "Where this node came from in the source, if known.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "domain",
+        "kind",
+        "name"
       ]
     },
     "Paragraph": {
@@ -1185,6 +1259,64 @@
           ]
         }
       }
+    },
+    "PendingReference": {
+      "description": "See [`Node::PendingReference`].",
+      "type": "object",
+      "properties": {
+        "attrs": {
+          "description": "Domain-specific extras.",
+          "type": "object",
+          "additionalProperties": true
+        },
+        "children": {
+          "description": "What to show, resolved or not.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        "domain": {
+          "description": "The domain: `py`, `cpp`, `js`, ..., or `std` for labels, terms\nand documents.",
+          "type": "string"
+        },
+        "explicit": {
+          "description": "Whether the author gave a title. If not, a resolver may replace\n`children` with a better one.",
+          "type": "boolean"
+        },
+        "role": {
+          "description": "The role without its domain: `func`, `class`, `ref`, `doc`, ...",
+          "type": "string"
+        },
+        "scope": {
+          "description": "The qualified scope it was written in (module, class), innermost\nlast, for scoped lookups.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "span": {
+          "description": "Where this node came from in the source, if known.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "description": "The target as written, title split off, `~` and a leading `.`\nremoved.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "role",
+        "target"
+      ]
     },
     "Raw": {
       "description": "See [`Node::Raw`].",

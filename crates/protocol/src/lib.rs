@@ -112,8 +112,9 @@ pub mod request {
         /// Markdown, while the plugin works on a request. The result is not
         /// normalized.
         HostParse = "host/parse", HostParseParams => ParseResult;
-        /// Host -> plugin. Sent once after every document is rendered, if
-        /// the renderer asked for it ([`RenderCapability::site`]): returns
+        /// Host -> plugin. Sent once after every document is rendered, to
+        /// every plugin that asks for it ([`RenderCapability::all`]), the
+        /// renderer first, then the others in config order: returns
         /// site-wide files such as a sitemap.
         RenderTransformAll = "render/transform/all", RenderTransformAllParams => RenderTransformAllResult;
     }
@@ -458,7 +459,9 @@ pub struct TransformCapability {
 pub struct RenderCapability {
     /// Output formats produced, e.g. `["html"]`.
     pub formats: Vec<String>,
-    /// Whether the plugin handles [`request::RenderTransformAll`].
+    /// Whether the plugin handles [`request::RenderTransformAll`]. With no
+    /// `formats`, the plugin is not a renderer and only takes part in that
+    /// request.
     #[serde(default, skip_serializing_if = "is_false")]
     pub all: bool,
 }
