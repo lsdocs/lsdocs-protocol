@@ -94,13 +94,13 @@ pub mod request {
         /// Host -> plugin. Parses one source file into a document.
         Parse = "parse", ParseParams => ParseResult;
         /// Host -> plugin. First transform pass: gathers data from one
-        /// document, e.g. its headings for a site-wide index.
+        /// document, e.g. its headings for a project-wide index.
         ParseTransformEach = "parse/transform/each", ParseTransformEachParams => ParseTransformEachResult;
         /// Host -> plugin. Sent once between the two transform passes, to a
         /// plugin that collects: everything collected from all documents.
         /// The `render/transform/each` requests that follow omit it. The plugin
         /// may answer with documents it generates from that data (an index
-        /// page, say), which join the site.
+        /// page, say), which join the project.
         ParseTransformAll = "parse/transform/all", ParseTransformAllParams => ParseTransformAllResult;
         /// Host -> plugin. Second transform pass: rewrites one document, with
         /// the data collected from all documents.
@@ -115,7 +115,7 @@ pub mod request {
         /// Host -> plugin. Sent once after every document is rendered, to
         /// every plugin that asks for it ([`RenderCapability::all`]), the
         /// renderer first, then the others in config order: returns
-        /// site-wide files such as a sitemap.
+        /// output files that cover every page, such as a sitemap.
         RenderTransformAll = "render/transform/all", RenderTransformAllParams => RenderTransformAllResult;
     }
 }

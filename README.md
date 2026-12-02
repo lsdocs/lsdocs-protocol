@@ -23,11 +23,11 @@ exactly until 1.0 (see "Versions" in the spec).
 ## Known limitations
 
 - Transformers receive whole documents and return whole documents.
-- Site-wide data (the navigation) is sent with every page.
+- Project-wide data (the navigation) is sent with every page.
 
 ## TODO
 
 - [ ] Send transformers only the subtrees they select, and accept patches
       back (decide with benchmarks, before 1.0).
-- [ ] Share site-wide data (the navigation) once instead of per page
+- [ ] Share project-wide data (the navigation) once instead of per page
       (open; when the navigation's cost matters).
