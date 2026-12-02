@@ -227,7 +227,7 @@
       "type": "object",
       "properties": {
         "all": {
-          "description": "Whether the plugin handles [`request::RenderTransformAll`].",
+          "description": "Whether the plugin handles [`request::RenderTransformAll`]. With no\n`formats`, the plugin is not a renderer and only takes part in that\nrequest.",
           "type": "boolean"
         },
         "formats": {

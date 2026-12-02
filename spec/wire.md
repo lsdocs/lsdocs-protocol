@@ -170,7 +170,7 @@ phase the plugin does not support is omitted:
 |---|---|---|
 | `parse` | `extensions` | File extensions (without the dot) the plugin parses. The first parser in config order that takes a file's extension (and whose `files` globs match) parses it. Files no parser takes are copied to the output. |
 | `transform` | `nodes`, `each` | `nodes`: node kinds (`"heading"`, `"custom:mermaid"`) the plugin looks at; it is only sent documents containing one, or every document if empty. `each`: whether it wants `parse/transform/each` and `parse/transform/all`. |
-| `render` | `formats`, `all` | Output formats (`"html"`). The first renderer renders every document in its first format. `all`: whether it wants `render/transform/all`. |
+| `render` | `formats`, `all` | Output formats (`"html"`). The first renderer renders every document in its first format. `all`: whether it wants `render/transform/all`. A plugin with `all` and no `formats` renders nothing and only takes part in that call (to write a site-wide file, say). |
 | `max_concurrency` | | Most requests it handles at once. |
 | `cache` | | See [Caching](#caching). |
 | `syntax` | `directives`, `roles` | Directives and roles the plugin gives meaning to; see [Syntax extensions](#syntax-extensions). |
@@ -207,13 +207,17 @@ phase the plugin does not support is omitted:
       changed or not; its `collected` field is null over the wire (the
       official SDKs fill it in from `parse/transform/all`).
    4. `render` for each document, then, once after every document is
-      rendered, `render/transform/all` if the render capability has `all: true`. Its
+      rendered, `render/transform/all` to every plugin whose render
+      capability has `all: true`: the renderer first, then the others in
+      config order. Its
       params list every page rendered (`source`, `path`, `metadata`, and
       the `data` its `render` result carried, if any: a value of any
       shape, such as the page's entry in a search index, omitted when
       null). The host keeps a page's `data` with its cached `render`
       result, so a page that is not rendered again still has it. Its
-      result lists files no single page makes, such as a sitemap.
+      result lists files no single page makes, such as a sitemap. The host
+      writes every plugin's files; two plugins returning one path is an
+      error.
 
    The plugin may send `log`, `progress` and `diagnostics` notifications at
    any time. While it handles a phase request it may send `host/parse`
