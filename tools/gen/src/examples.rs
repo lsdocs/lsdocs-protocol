@@ -293,6 +293,8 @@ impl Messages {
                     version: "0.1.0".into(),
                 },
                 project: ProjectInfo {
+                    name: Some("My Project".into()),
+                    version: Some("2.1".into()),
                     root: Some("/home/me/my-docs".into()),
                     source_dir: Some("/home/me/my-docs/docs".into()),
                     files: vec!["guide.md".into(), "img/logo.svg".into(), "index.md".into()],

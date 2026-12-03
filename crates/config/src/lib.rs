@@ -38,6 +38,9 @@ pub const DEFAULT_OUTPUT_DIR: &str = "site";
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ConfigFile {
+    /// The `[project]` settings: what is documented (name, version).
+    #[serde(default)]
+    pub project: ProjectSection,
     /// The `[site]` settings: what the website is (title, base URL).
     #[serde(default)]
     pub site: SiteSection,
@@ -47,6 +50,17 @@ pub struct ConfigFile {
     /// Plugins, in pipeline order within each phase.
     #[serde(default)]
     pub plugins: Vec<PluginEntry>,
+}
+
+/// The `[project]` table.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ProjectSection {
+    /// The project's name, e.g. `"My Project"`.
+    pub name: Option<String>,
+    /// The version of what the project documents, e.g. `"2.1"`.
+    pub version: Option<String>,
 }
 
 /// The `[site]` table.
@@ -136,6 +150,10 @@ pub enum Transport {
 /// Validated project configuration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
+    /// The project's name.
+    pub name: Option<String>,
+    /// The version of what the project documents.
+    pub version: Option<String>,
     /// Site title.
     pub title: Option<String>,
     /// URL or path prefix the site is served from.
@@ -246,6 +264,8 @@ impl Config {
             return Err(ConfigError::Invalid(problems));
         }
         Ok(Self {
+            name: file.project.name,
+            version: file.project.version,
             title: file.site.title,
             base_url: file.site.base_url,
             source_dir: file
@@ -271,6 +291,9 @@ impl Config {
         }
         if let Some(v) = overrides.base_url {
             self.base_url = Some(v);
+        }
+        if let Some(v) = overrides.version {
+            self.version = Some(v);
         }
     }
 }
@@ -377,6 +400,9 @@ pub struct Overrides {
     pub output_dir: Option<String>,
     /// Overrides [`Config::base_url`] (`LSDOCS_BASE_URL`).
     pub base_url: Option<String>,
+    /// Overrides [`Config::version`] (`LSDOCS_VERSION`), e.g. from a
+    /// release tag.
+    pub version: Option<String>,
 }
 
 impl Overrides {
@@ -392,6 +418,7 @@ impl Overrides {
                 "LSDOCS_SOURCE_DIR" => &mut out.source_dir,
                 "LSDOCS_OUTPUT_DIR" => &mut out.output_dir,
                 "LSDOCS_BASE_URL" => &mut out.base_url,
+                "LSDOCS_VERSION" => &mut out.version,
                 _ => continue,
             };
             *slot = Some(value.into());
@@ -455,6 +482,10 @@ mod tests {
     use super::*;
 
     const FULL: &str = r#"
+[project]
+name = "My Project"
+version = "2.1"
+
 [site]
 title = "My Docs"
 base_url = "/docs/"
@@ -505,6 +536,8 @@ transport = "pipe"
     #[test]
     fn full_config_validates() {
         let config = Config::from_toml(FULL).unwrap();
+        assert_eq!(config.name.as_deref(), Some("My Project"));
+        assert_eq!(config.version.as_deref(), Some("2.1"));
         assert_eq!(config.title.as_deref(), Some("My Docs"));
         assert_eq!(config.source_dir, "content");
         assert_eq!(config.output_dir, DEFAULT_OUTPUT_DIR);
@@ -608,6 +641,7 @@ module = "m"
         config.apply(Overrides::from_env([
             ("LSDOCS_OUTPUT_DIR", "from-env"),
             ("LSDOCS_BASE_URL", "/env/"),
+            ("LSDOCS_VERSION", "2.2.0rc1"),
             ("UNRELATED", "ignored"),
         ]));
         config.apply(Overrides {
@@ -617,5 +651,6 @@ module = "m"
         assert_eq!(config.source_dir, "content");
         assert_eq!(config.output_dir, "from-cli");
         assert_eq!(config.base_url.as_deref(), Some("/env/"));
+        assert_eq!(config.version.as_deref(), Some("2.2.0rc1"));
     }
 }

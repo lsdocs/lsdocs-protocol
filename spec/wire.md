@@ -178,7 +178,8 @@ phase the plugin does not support is omitted:
 ## Lifecycle
 
 1. Host -> plugin request `initialize`, with the host's protocol version,
-   the project (its directory, the source directory, every source file),
+   the project (its name and version, its directory, the source
+   directory, every source file),
    the site (title, base URL) and `config` (see
    [Configuration](#configuration)). The plugin answers with its protocol
    version, name, version, capabilities and the `config_files` it read its
