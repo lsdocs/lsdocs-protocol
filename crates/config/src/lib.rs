@@ -1,4 +1,4 @@
-//! Site configuration and plugin manifest types.
+//! Project configuration (`lsdocs.toml`) and plugin manifest types.
 //!
 //! [`ConfigFile`] mirrors `lsdocs.toml` as written. [`Config::from_toml`]
 //! parses and validates it into a [`Config`], reporting every problem at once.
@@ -38,7 +38,7 @@ pub const DEFAULT_OUTPUT_DIR: &str = "site";
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ConfigFile {
-    /// Site-wide settings.
+    /// The `[site]` settings: what the website is (title, base URL).
     #[serde(default)]
     pub site: SiteSection,
     /// Build settings.
@@ -71,7 +71,7 @@ pub struct SiteSection {
 pub struct BuildSection {
     /// Directory holding source documents. Defaults to `"docs"`.
     pub source_dir: Option<String>,
-    /// Directory the site is written to. Defaults to `"site"`.
+    /// Directory the output is written to. Defaults to `"site"`.
     pub output_dir: Option<String>,
 }
 
@@ -133,7 +133,7 @@ pub enum Transport {
 // Validated configuration
 // ---------------------------------------------------------------------------
 
-/// Validated site configuration.
+/// Validated project configuration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// Site title.
@@ -142,7 +142,7 @@ pub struct Config {
     pub base_url: Option<String>,
     /// Directory holding source documents, relative to the config file.
     pub source_dir: String,
-    /// Directory the site is written to, relative to the config file.
+    /// Directory the output is written to, relative to the config file.
     pub output_dir: String,
     /// Plugins, in the order they were declared.
     pub plugins: Vec<Plugin>,
