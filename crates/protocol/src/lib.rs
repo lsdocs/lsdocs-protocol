@@ -172,6 +172,14 @@ pub struct ProgramInfo {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProjectInfo {
+    /// The project's name (`[project] name`), e.g. for an inventory of
+    /// its objects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The version of what the project documents (`[project] version`),
+    /// e.g. `"2.1"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     /// Absolute path of the project directory (where `lsdocs.toml` is).
     /// Resolve relative paths from plugin settings against this, not the
     /// process's working directory: builtin plugins run inside the host.

@@ -81,6 +81,13 @@
             "type": "string"
           }
         },
+        "name": {
+          "description": "The project's name (`[project] name`), e.g. for an inventory of\nits objects.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "root": {
           "description": "Absolute path of the project directory (where `lsdocs.toml` is).\nResolve relative paths from plugin settings against this, not the\nprocess's working directory: builtin plugins run inside the host.",
           "type": [
@@ -90,6 +97,13 @@
         },
         "source_dir": {
           "description": "Absolute path of the source directory, which document `source`\npaths are relative to (e.g. for parsers that read included files).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "The version of what the project documents (`[project] version`),\ne.g. `\"2.1\"`.",
           "type": [
             "string",
             "null"

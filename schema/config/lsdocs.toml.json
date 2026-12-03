@@ -20,6 +20,14 @@
         "$ref": "#/$defs/PluginEntry"
       }
     },
+    "project": {
+      "description": "The `[project]` settings: what is documented (name, version).",
+      "$ref": "#/$defs/ProjectSection",
+      "default": {
+        "name": null,
+        "version": null
+      }
+    },
     "site": {
       "description": "The `[site]` settings: what the website is (title, base URL).",
       "$ref": "#/$defs/SiteSection",
@@ -132,6 +140,27 @@
       "required": [
         "name"
       ]
+    },
+    "ProjectSection": {
+      "description": "The `[project]` table.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The project's name, e.g. `\"My Project\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "The version of what the project documents, e.g. `\"2.1\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "Runtime": {
       "description": "Runtime for script plugins.",

@@ -5,6 +5,8 @@
     "version": "0.1.0"
   },
   "project": {
+    "name": "My Project",
+    "version": "2.1",
     "root": "/home/me/my-docs",
     "source_dir": "/home/me/my-docs/docs",
     "files": [
