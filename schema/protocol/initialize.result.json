@@ -247,7 +247,7 @@
       "type": "object",
       "properties": {
         "name": {
-          "description": "The role's name, in lower case, e.g. `\"kbd\"`.",
+          "description": "The role's name, in lower case, e.g. `\"kbd\"`; or `\"<domain>:*\"`,\ne.g. `\"py:*\"`, for every role of a domain (`py:func`, `py:class`,\n...) not declared by name.",
           "type": "string"
         }
       },
