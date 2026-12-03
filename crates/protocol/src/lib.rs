@@ -333,9 +333,19 @@ impl Syntax {
         self.directives.iter().find(|d| d.name == name)
     }
 
-    /// Whether a role called `name` is declared.
+    /// The declaration of the role called `name`: its own, else a domain
+    /// pattern covering it (see [`RoleSyntax::name`]).
+    pub fn role(&self, name: &str) -> Option<&RoleSyntax> {
+        self.roles
+            .iter()
+            .find(|r| r.name == name)
+            .or_else(|| self.roles.iter().find(|r| r.matches(name)))
+    }
+
+    /// Whether a role called `name` is declared, by name or by a domain
+    /// pattern.
     pub fn has_role(&self, name: &str) -> bool {
-        self.roles.iter().any(|r| r.name == name)
+        self.role(name).is_some()
     }
 }
 
@@ -422,8 +432,27 @@ impl ContentSyntax {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RoleSyntax {
-    /// The role's name, in lower case, e.g. `"kbd"`.
+    /// The role's name, in lower case, e.g. `"kbd"`; or `"<domain>:*"`,
+    /// e.g. `"py:*"`, for every role of a domain (`py:func`, `py:class`,
+    /// ...) not declared by name.
     pub name: String,
+}
+
+impl RoleSyntax {
+    /// Whether this declares the role called `name`: the same name, or a
+    /// role of the domain a `<domain>:*` pattern names.
+    pub fn matches(&self, name: &str) -> bool {
+        if self.name == name {
+            return true;
+        }
+        match self.name.strip_suffix(":*") {
+            Some(domain) if !domain.is_empty() => name
+                .strip_prefix(domain)
+                .and_then(|rest| rest.strip_prefix(':'))
+                .is_some_and(|role| !role.is_empty()),
+            _ => false,
+        }
+    }
 }
 
 fn is_zero(value: &u32) -> bool {
@@ -890,6 +919,40 @@ pub mod msgpack {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+    #[test]
+    fn role_patterns_cover_a_domain() {
+        let syntax = Syntax {
+            roles: vec![
+                RoleSyntax { name: "kbd".into() },
+                RoleSyntax {
+                    name: "py:*".into(),
+                },
+                RoleSyntax {
+                    name: "py:func".into(),
+                },
+            ],
+            ..Syntax::default()
+        };
+        assert!(syntax.has_role("kbd"));
+        assert!(syntax.has_role("py:func"));
+        assert!(syntax.has_role("py:meth"));
+        // A name declared exactly wins over a pattern.
+        assert_eq!(
+            syntax.role("py:func").map(|r| r.name.as_str()),
+            Some("py:func")
+        );
+        assert_eq!(
+            syntax.role("py:meth").map(|r| r.name.as_str()),
+            Some("py:*")
+        );
+        // A pattern covers one domain, and roles with one.
+        assert!(!syntax.has_role("py"));
+        assert!(!syntax.has_role("py:"));
+        assert!(!syntax.has_role("cpp:func"));
+        assert!(!syntax.has_role("func"));
+        assert!(!RoleSyntax { name: "*".into() }.matches("kbd"));
+    }
+
     #[test]
     fn versions_are_compatible_within_a_major_version() {
         use super::compatible;

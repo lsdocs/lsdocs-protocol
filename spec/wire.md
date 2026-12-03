@@ -330,7 +330,10 @@ A directive declaration (`schema/protocol/initialize.result.json`):
 | `options` | `{}` | Option names: `"flag"` (no value), `"value"` (may be empty) or `"required"` (a value). |
 | `content` | `"none"` | `"blocks"`: parsed as block markup; `"text"`: kept as written (code, a list of names). |
 
-A role declaration has only a `name`.
+A role declaration has only a `name`. A name `<domain>:*` (e.g.
+`"py:*"`) declares every role of that domain (`py:func`, `py:class`, ...)
+that no plugin declares by name; a role declared by name wins over a
+pattern. The node's `name` is then the role as written.
 
 What parsers make:
 
