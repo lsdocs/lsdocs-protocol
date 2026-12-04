@@ -1,5 +1,5 @@
 {
-  "protocol_version": "1.0-rc.1",
+  "protocol_version": "1.0-rc.2",
   "plugin": {
     "name": "transform-toc",
     "version": "0.1.0"
@@ -11,36 +11,47 @@
         "markdown"
       ]
     },
-    "transform": {
-      "nodes": [
-        "heading",
-        "custom:admonition"
-      ],
-      "each": true
-    },
     "render": {
       "formats": [
         "html"
-      ],
-      "all": true
+      ]
     },
     "max_concurrency": 1,
     "cache": "template:3f9a2c",
-    "syntax": {
-      "directives": [
-        {
-          "name": "versionadded",
-          "required_arguments": 1,
-          "final_argument_whitespace": true,
-          "options": {
-            "class": "value"
+    "hooks": [
+      {
+        "id": "toc",
+        "scope": "document",
+        "stage": "decorate",
+        "reads": [
+          {
+            "node": "section"
           },
-          "content": "blocks"
-        }
-      ],
+          {
+            "node": "heading"
+          }
+        ],
+        "writes": [
+          {
+            "metadata": "toc"
+          }
+        ]
+      },
+      {
+        "id": "index",
+        "scope": "project",
+        "stage": "structure",
+        "writes": [
+          {
+            "documents": {}
+          }
+        ]
+      }
+    ],
+    "defines": {
       "roles": [
         {
-          "name": "kbd"
+          "name": "py:*"
         }
       ]
     }

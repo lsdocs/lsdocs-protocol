@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "RenderTransformEachResult",
-  "description": "Result of [`request::RenderTransformEach`].",
+  "title": "HookProjectResult",
+  "description": "Result of [`request::HookProject`]. Every field is optional.",
   "type": "object",
   "properties": {
     "dependencies": {
-      "description": "Files the result depends on besides the request, such as included\nfiles: absolute paths, or paths relative to the project directory\n(`project.root`), with `/` separators. A cached result is only reused\nwhile they are unchanged (a file that did not exist must still not\nexist), and `lsdocs serve` rebuilds when they change. List files\nlooked for but missing too.",
+      "description": "Files the result depends on, as in [`ParseResult::dependencies`].",
       "type": "array",
       "items": {
         "type": "string"
@@ -18,14 +18,26 @@
         "$ref": "#/$defs/Diagnostic"
       }
     },
-    "document": {
-      "description": "The transformed document.",
-      "$ref": "#/$defs/Document"
+    "documents": {
+      "description": "Documents the hook generates, which join the project.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Document"
+      }
+    },
+    "exports": {
+      "description": "Values to export by name.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "files": {
+      "description": "Files for the host to write.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/OutputFile"
+      }
     }
   },
-  "required": [
-    "document"
-  ],
   "$defs": {
     "Admonition": {
       "description": "See [`Node::Admonition`].",
@@ -1290,6 +1302,30 @@
         "domain",
         "kind",
         "name"
+      ]
+    },
+    "OutputFile": {
+      "description": "A file for the host to write.",
+      "type": "object",
+      "properties": {
+        "output": {
+          "description": "The file's content. Sent as MessagePack `bin`.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          }
+        },
+        "path": {
+          "description": "Path relative to the output directory, with `/` separators. It may\nnot leave the output directory or replace a rendered page.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "output"
       ]
     },
     "Paragraph": {
