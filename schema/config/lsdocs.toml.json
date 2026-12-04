@@ -61,6 +61,50 @@
       },
       "additionalProperties": false
     },
+    "DefinitionRef": {
+      "description": "A definition a plugin entry marks as an override: one node kind,\ndirective or role, written as a table with a single key.",
+      "oneOf": [
+        {
+          "description": "A node kind, e.g. `custom:admonition`.",
+          "type": "object",
+          "properties": {
+            "node": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "node"
+          ]
+        },
+        {
+          "description": "A directive name, e.g. `note`.",
+          "type": "object",
+          "properties": {
+            "directive": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "directive"
+          ]
+        },
+        {
+          "description": "A role name, e.g. `ref`.",
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "role"
+          ]
+        }
+      ]
+    },
     "PluginEntry": {
       "description": "One `[[plugins]]` entry. Exactly one of `builtin`, `command` or `runtime`\nsays how to run the plugin.",
       "type": "object",
@@ -112,6 +156,16 @@
         },
         "options": {
           "description": "No longer supported, and an error: a plugin's settings are its own\nfiles under `.config/`, next to `lsdocs.toml`. Kept so the error\ncan say so."
+        },
+        "overrides": {
+          "description": "Definitions of other plugins that this entry overrides, so a clash\nbetween plugins the project cannot edit is settled here. Each item\nnames exactly one thing: `{ node = \"custom:x\" }`,\n`{ directive = \"note\" }` or `{ role = \"ref\" }`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/DefinitionRef"
+          }
         },
         "runtime": {
           "description": "Runtime to launch a script plugin with; needs `module` (Python) or\n`entry` (Node).",
