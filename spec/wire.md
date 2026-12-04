@@ -224,7 +224,7 @@ capability the plugin does not have is omitted:
    requests, `parse` included: the host parses the text with the parser
    named by `parser`, or else the first parser (in config order) taking
    files of the given `extension` (`files` globs are not consulted),
-   giving it the declared syntax and any `fragment` and `origin`, and
+   giving it the defined syntax and any `fragment` and `origin`, and
    answers with that parser's result, not normalized. A plugin uses it
    for text in a markup it does not parse itself, such as doc comments or
    an included file in another markup; see [Fragments](#fragments).
@@ -301,9 +301,10 @@ In order:
 | `assemble` | no, after render | Project files made from every rendered page: a sitemap, a search index. |
 
 `assemble` hooks have `project` scope only and read the `pages` export:
-one entry per rendered page (`source`, `path`, `metadata`, and the `data`
-its `render` result carried, if any: a value of any shape, such as the
-page's entry in a search index). The host keeps a page's `data` with its
+a list with one entry per rendered page, sorted by source path, each a
+map `{source, path, metadata, data?}` (`path` is relative to the output
+directory; `data` is what the page's `render` result carried, if any: a
+value of any shape, such as the page's entry in a search index). The host keeps a page's `data` with its
 cached `render` result, so a page that is not rendered again still has
 it. A renderer that wants a site-wide file declares an `assemble` hook.
 
@@ -402,12 +403,16 @@ document as soon as that document is through the hooks before it;
 - `hook/document` result: `document` when the hook writes a node kind (or
   `any`), the whole document as changed; otherwise `metadata`, a patch
   merged into the document's metadata, where a key set to `null` is
-  removed; `exports`, a map from export name to this document's value.
+  removed. If a result has both, the host takes the document and then
+  applies the metadata patch on top; `exports`, a map from export name to this document's value.
 - `hook/project` result: `exports`, a map from export name to its whole
   value; `documents`, the generated ones; `files` only in `assemble`
   (output files). Files are merged with the renderer's first, then in
   config order; a path already taken is dropped with an error.
 - `diagnostics` and `dependencies` are as in `parse`.
+- The host does not check that a result stays within the hook's declared
+  `writes`. Declarations are input to the scheduler; their accuracy is
+  the plugin's responsibility.
 
 ## Document shape
 
@@ -481,7 +486,7 @@ byte offset in it. The parser reports diagnostics about the text with
 relative to the text; the caller, who knows where the text sits in its
 own document, remaps them.
 
-Directives and roles plugins declared apply to fragments as to
+Directives and roles plugins defined apply to fragments as to
 documents.
 
 ## Syntax extensions
@@ -508,8 +513,8 @@ A directive declaration (`schema/protocol/initialize.result.json`):
 | `content` | `"none"` | `"blocks"`: parsed as block markup; `"text"`: kept as written (code, a list of names). |
 
 A role declaration has only a `name`. A name `<domain>:*` (e.g.
-`"py:*"`) declares every role of that domain (`py:func`, `py:class`, ...)
-that no plugin declares by name; a role declared by name wins over a
+`"py:*"`) defines every role of that domain (`py:func`, `py:class`, ...)
+that no plugin defines by name; a role defined by name wins over a
 pattern. The node's `name` is then the role as written.
 
 What parsers make:
@@ -533,7 +538,7 @@ MyST's: a fenced block whose info string starts with `{name}` (the rest is
 the argument; leading `:name: value` lines or a `---` YAML block are
 options; the rest is content), and `` {name}`text` ``.
 
-A directive nobody declared stays a `custom` node of its name with
+A directive nobody defined stays a `custom` node of its name with
 `argument`, `options` and `content` as text, for a hook to find.
 
 Renderers draw a `custom` node they don't know as a container of its
@@ -580,7 +585,7 @@ host.
   overrides = [{ directive = "note" }, { node = "custom:admonition" }]
   ```
 
-- A role declared by name wins over a `<domain>:*` pattern without being
+- A role defined by name wins over a `<domain>:*` pattern without being
   an override; two patterns for one domain are a clash.
 
 ## Diagnostics
@@ -655,8 +660,8 @@ The cache key of a `hook/document` result covers the document, the
 plugin's cache inputs above, and a digest of each export the hook reads.
 A `hook/project` result's key covers the exports it reads.
 
-Results of `parse`, `hook/document` and `hook/project` may list `dependencies`: files they depend on
-besides the request (included files, the source code of generated pages),
+Results of `parse`, `hook/document` and `hook/project` may list
+`dependencies`: files they depend on besides the request (included files, the source code of generated pages),
 as absolute paths or relative to the project directory. A cached result is
 reused only while each is unchanged (one that was missing must still be
 missing), and `lsdocs serve` rebuilds when one changes, even outside the
