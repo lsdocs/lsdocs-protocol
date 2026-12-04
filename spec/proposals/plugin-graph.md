@@ -116,9 +116,9 @@ On the wire a data item is a one-key map:
 | Everything | `{"any": {}}` | see "Undeclared" |
 
 Node kinds use the names `Node::kind` gives today (`"heading"`,
-`"custom:<kind>"`). Export names are lower-case, `-` separated, and
-global to the project; the host provides one export of its own, `pages`
-(see "Stages").
+`"custom:<kind>"`). Export names are non-empty, made of ASCII letters,
+digits, `-`, `_` and `.`, and global to the project; the host provides
+one export of its own, `pages` (see "Stages").
 
 ### Hooks
 
@@ -138,9 +138,15 @@ The plugin name in a reference is the plugin's own name (its
 references survive renaming in config. A reference matches every
 instance of that plugin.
 
-Which documents a document hook is sent: those containing a node kind in
-its `reads`, or every document if its `reads` names no node kind (or
-`any`). This replaces `transform.nodes`.
+Which documents a document hook is sent: those containing a node kind
+named in its `reads` (as the document is when the hook's turn comes), or
+every document if its `reads` names no node kind. `any` does not count as
+naming one, so `[{"any": {}}, {"node": "heading"}]` relates the hook to
+everything but is only sent documents with a heading. This replaces
+`transform.nodes`.
+
+Exports are delivered (below) only when named in `reads`; `any` alone
+delivers none.
 
 ### Stages
 
@@ -252,7 +258,9 @@ say) never wait for any of it.
   removes a key); `exports`, a map from export name to this document's
   value.
 - `hook/project` result: `files` only in `assemble` (output files, as
-  `render/transform/all` returns today).
+  `render/transform/all` returns today). Files are merged with the
+  renderer's first, then in config order; a path already taken is
+  dropped with an error, as today.
 - Removed: `parse/transform/each`, `parse/transform/all`,
   `render/transform/each`, `render/transform/all`, and the
   `transform` capability. `render.all` is removed; a renderer that wants
@@ -332,6 +340,26 @@ Node.js / TypeScript: the same shapes as typed objects. `Kind` / `Node`
 enums are generated from the doctree schema, so a typo does not compile
 or import. The SDK testing helpers print the graph a plugin's hooks make
 alone and with given other plugins.
+
+## Migration
+
+The SDKs keep their current APIs (`Transformer`, `Renderer::render_all`,
+`OutputFiles`, `syntax`, and the bindings' `read` / `transform` /
+`render_all`) as adapters over hooks, so plugins built on them keep
+working unchanged and in today's order:
+
+| Old | Becomes, in stage `resolve` |
+|---|---|
+| `read` | document hook `read`: reads `any` (plus the `nodes` filter), writes `any`, returns its data as export `<config name>.collected` |
+| `conclude` | project hook `conclude`: reads `any` and that export, writes `any` |
+| `apply` | document hook `apply`: reads `any` (plus the `nodes` filter, and the export if the plugin reads), writes `any` |
+| `render_all` / `OutputFiles` | project hook `files` in `assemble`: reads `pages` |
+| `syntax` | `defines.directives` / `defines.roles`, not overrides |
+
+Every adapted hook relates to every other, so they run in config order,
+as transforms do today. What changes for such plugins: a directive or
+role declared by two of them is now a startup error until one entry in
+`lsdocs.toml` lists it under `overrides`.
 
 ## Left to the builder
 
