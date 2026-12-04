@@ -11,10 +11,13 @@ by [`schema/doctree/document.json`](../schema/doctree/document.json), and
 [`fixtures/`](../fixtures) has an encoded example of each (MessagePack, with
 a JSON twin), for testing a decoder.
 
-A plugin is a program that answers requests for one or more build phases:
-it **parses** source files into document trees, **transforms** trees, or
-**renders** them to output files. The host discovers files, runs the
-phases in order, and writes the output.
+A build has two phases: **parse** (source files become document trees)
+and **render** (trees become output files). Each phase has two transform
+hooks, `each` (one document at a time) and `all` (once, with every
+document), through which a plugin reads or changes documents without
+parsing or rendering anything itself. A plugin is a program that
+answers requests for any of these; the host discovers files, runs the
+phases, and writes the output.
 
 ## Versions
 
@@ -163,13 +166,13 @@ A plugin answers a request it does not handle with error -32601.
 
 ### Capabilities
 
-The `initialize` result says which phases the plugin takes part in. A
-phase the plugin does not support is omitted:
+The `initialize` result says which requests the plugin takes. A
+capability the plugin does not have is omitted:
 
 | Capability | Fields | Meaning |
 |---|---|---|
 | `parse` | `extensions` | File extensions (without the dot) the plugin parses. The first parser in config order that takes a file's extension (and whose `files` globs match) parses it. Files no parser takes are copied to the output. |
-| `transform` | `nodes`, `each` | `nodes`: node kinds (`"heading"`, `"custom:mermaid"`) the plugin looks at; it is only sent documents containing one, or every document if empty. `each`: whether it wants `parse/transform/each` and `parse/transform/all`. |
+| `transform` | `nodes`, `each` | The transform hooks other than `render/transform/all`: a plugin with this capability gets `render/transform/each`. `nodes`: node kinds (`"heading"`, `"custom:mermaid"`) the plugin looks at; it is only sent documents containing one, or every document if empty. `each`: whether it also wants `parse/transform/each` and `parse/transform/all`. |
 | `render` | `formats`, `all` | Output formats (`"html"`). The first renderer renders every document in its first format. `all`: whether it wants `render/transform/all`. A plugin with `all` and no `formats` renders nothing and only takes part in that call (to write a site-wide file, say). |
 | `max_concurrency` | | Most requests it handles at once. |
 | `cache` | | See [Caching](#caching). |
@@ -186,13 +189,25 @@ phase the plugin does not support is omitted:
    settings from. The host ends the connection if the versions are not
    compatible.
 2. Host -> plugin notification `initialized`.
-3. The build, one phase at a time:
+3. The build. The phases' requests and hooks:
+
+   | Phase | Request | `each` hook | `all` hook |
+   |---|---|---|---|
+   | parse | `parse`: one file into a document | `parse/transform/each`: reads one document, returns data | `parse/transform/all`: once, with every document's data; may add documents |
+   | render | `render`: one document into one output file | `render/transform/each`: changes one document before it is rendered | `render/transform/all`: once, after rendering, with every page; may add files |
+
+   The host sends them in this order:
+
    1. `parse` for each file the plugin parses: its path (relative to the
       source directory, `/` separators), its text, and the `syntax` every
       plugin declared. The result is the document and any diagnostics.
    2. The host then normalizes every document (see
       [Document shape](#document-shape)).
-   3. Transformers run one at a time, in config order. For a plugin that
+   3. The transform hooks other than `render/transform/all`, one plugin
+      at a time in config order, each plugin's three back to back, so a
+      plugin reads the documents as the earlier plugins'
+      `render/transform/each` left them. Within one hook, documents go
+      in parallel. For a plugin that
       reads (`each`): `parse/transform/each` for each document it is sent, then once
       `parse/transform/all` with everything read (a map from document
       source to the data read). Its result may hold documents the
@@ -206,8 +221,14 @@ phase the plugin does not support is omitted:
       relative path) is an error. Then
       `render/transform/each` for each document, which returns the document,
       changed or not; its `collected` field is null over the wire (the
-      official SDKs fill it in from `parse/transform/all`).
-   4. `render` for each document, then, once after every document is
+      official SDKs fill it in from `parse/transform/all`). The host sets
+      link targets again after each plugin's `render/transform/each`.
+   4. Every `pending_reference` still in a document is replaced by its
+      children (or by its `target` text when it has none), with a
+      `missing-reference` warning.
+   5. `render` for each document, by the first plugin (in config order)
+      with render `formats`, in its first format; then, once after every
+      document is
       rendered, `render/transform/all` to every plugin whose render
       capability has `all: true`: the renderer first, then the others in
       config order. Its
@@ -216,9 +237,11 @@ phase the plugin does not support is omitted:
       shape, such as the page's entry in a search index, omitted when
       null). The host keeps a page's `data` with its cached `render`
       result, so a page that is not rendered again still has it. Its
-      result lists files no single page makes, such as a sitemap. The host
-      writes every plugin's files; two plugins returning one path is an
-      error.
+      result lists files no single page makes, such as a sitemap. The
+      plugins are asked one at a time. The host writes every plugin's
+      files; a file whose path is not a safe relative path, or is taken
+      (by a page, a copied file or an earlier plugin's file), is dropped
+      with an error diagnostic.
 
    The plugin may send `log`, `progress` and `diagnostics` notifications at
    any time. While it handles a phase request it may send `host/parse`
@@ -266,8 +289,9 @@ transformer or renderer works with any parser:
 - The host also sets `target` on links without one whose `url` is a
   relative path to a parsed document (`target.document`, plus
   `target.anchor` from any `#fragment`) or a bare `#fragment`
-  (`target.anchor` only). It does so again after each transformer's apply
-  pass, so links a transformer adds without a `target` get one too.
+  (`target.anchor` only). It does so again after each plugin's
+  `render/transform/each`, so links a plugin adds without a `target` get
+  one too.
 - Common constructs have core kinds: `admonition`, `definition_list`
   (`definition_term` and `definition_description` children),
   `footnote_reference` / `footnote_definition`, `math`, `figure` (with an
@@ -276,6 +300,15 @@ transformer or renderer works with any parser:
 - A `link` to something in the project may carry a `target`: `document`
   (source path) and/or `anchor`, or an unresolved `label`. Renderers use the
   target, not the `url`, to build the output link.
+- A `pending_reference` is a cross-reference by name (a role such as
+  `py:func` or `ref`: its `domain`, `role` and `target`) that a plugin's
+  `render/transform/each` is expected to resolve, usually into a `link`.
+  Its children are what to show; when `explicit` is false the author gave
+  no title, and a resolver may replace them (an empty list shows the
+  `target`). An `object_target` marks where a named object is defined
+  (`domain`, `kind`, `name`, the anchor `id`), for resolvers and
+  inventories to find. References left unresolved are reported after
+  the transform hooks (see [Lifecycle](#lifecycle)).
 - `span`s are byte offsets into the document's source text, `end`
   exclusive.
 
