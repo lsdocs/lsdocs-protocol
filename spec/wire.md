@@ -15,9 +15,9 @@ A build has two phases: **parse** (source files become document trees)
 and **render** (trees become output files). Each phase has two transform
 hooks, `each` (one document at a time) and `all` (once, with every
 document), through which a plugin reads or changes documents without
-parsing or rendering anything itself. There is no separate transform
-phase. A plugin is a program that answers requests for any of these; the
-host discovers files, runs the phases, and writes the output.
+parsing or rendering anything itself. A plugin is a program that
+answers requests for any of these; the host discovers files, runs the
+phases, and writes the output.
 
 ## Versions
 
