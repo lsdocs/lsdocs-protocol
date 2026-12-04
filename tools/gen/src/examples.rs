@@ -11,15 +11,15 @@ use lsdocs_doctree::{
     Math, Paragraph, Raw, Section, Span, Strong, Table, TableCell, TableRow, ThematicBreak, text,
 };
 use lsdocs_protocol::{
-    ArgumentSyntax, CancelParams, Capabilities, ConfigInfo, ContentSyntax, Diagnostic,
-    DiagnosticsParams, DirectiveSyntax, Fragment, FragmentContext, HostParseParams,
-    InitializeParams, InitializeResult, LogLevel, LogParams, OptionSyntax, Origin, OutputFile,
-    PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult, ParseTransformAllParams,
-    ParseTransformAllResult, ParseTransformEachParams, ParseTransformEachResult, ProgramInfo,
-    ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult,
-    RenderTransformAllParams, RenderTransformAllResult, RenderTransformEachParams,
-    RenderTransformEachResult, RenderedPage, RoleSyntax, Severity, SiteInfo, Syntax,
-    TransformCapability,
+    ArgumentSyntax, CancelParams, Capabilities, ConfigInfo, ContentSyntax, Data, Defines,
+    Diagnostic, DiagnosticsParams, DirectiveSyntax, Fragment, FragmentContext, HookDecl,
+    HostParseParams, InitializeParams, InitializeResult, LogLevel, LogParams, OptionSyntax, Origin,
+    OutputFile, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult,
+    ParseTransformAllParams, ParseTransformAllResult, ParseTransformEachParams,
+    ParseTransformEachResult, ProgramInfo, ProgressParams, ProjectInfo, RenderCapability,
+    RenderParams, RenderResult, RenderTransformAllParams, RenderTransformAllResult,
+    RenderTransformEachParams, RenderTransformEachResult, RenderedPage, RoleSyntax, Scope,
+    Severity, SiteInfo, Stage, Syntax,
 };
 use serde_json::json;
 
@@ -318,17 +318,21 @@ impl Messages {
                     parse: Some(ParseCapability {
                         extensions: vec!["md".into(), "markdown".into()],
                     }),
-                    transform: Some(TransformCapability {
-                        nodes: vec!["heading".into(), "custom:admonition".into()],
-                        each: true,
-                    }),
                     render: Some(RenderCapability {
                         formats: vec!["html".into()],
-                        all: true,
                     }),
                     max_concurrency: Some(1),
                     cache: Some("template:3f9a2c".into()),
-                    syntax: example_syntax(),
+                    hooks: vec![HookDecl {
+                        id: "toc".into(),
+                        scope: Scope::Document,
+                        stage: Stage::Resolve,
+                        reads: Some(vec![Data::Node("heading".into())]),
+                        writes: Some(vec![Data::Metadata("toc".into())]),
+                        before: vec![],
+                        after: vec![],
+                    }],
+                    defines: Defines::default(),
                 },
                 config_files: vec!["lsdocs/toc/settings.toml".into()],
             },

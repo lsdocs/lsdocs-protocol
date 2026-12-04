@@ -272,9 +272,6 @@ pub struct Capabilities {
     /// Present if the plugin handles [`request::Parse`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parse: Option<ParseCapability>,
-    /// Present if the plugin handles the transform requests.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transform: Option<TransformCapability>,
     /// Present if the plugin handles [`request::Render`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render: Option<RenderCapability>,
@@ -290,11 +287,14 @@ pub struct Capabilities {
     /// cache.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<String>,
-    /// Directives and roles the plugin handles. The host passes every
-    /// plugin's syntax to parsers ([`ParseParams::syntax`]), which turn it
-    /// into `custom` nodes for the plugin to transform.
-    #[serde(default, skip_serializing_if = "Syntax::is_empty")]
-    pub syntax: Syntax,
+    /// Hooks the plugin runs in the build graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hooks: Vec<HookDecl>,
+    /// Node kinds, directives and roles the plugin defines. The host
+    /// passes the resolved directives and roles to parsers
+    /// ([`ParseParams::syntax`]), which turn them into `custom` nodes.
+    #[serde(default, skip_serializing_if = "Defines::is_empty")]
+    pub defines: Defines,
 }
 
 /// Syntax extensions: directives and roles that plugins give meaning to.
@@ -319,21 +319,6 @@ impl Syntax {
     /// Whether there are neither directives nor roles.
     pub fn is_empty(&self) -> bool {
         self.directives.is_empty() && self.roles.is_empty()
-    }
-
-    /// Adds `other`'s directives and roles, keeping the first declaration
-    /// of a name.
-    pub fn merge(&mut self, other: &Syntax) {
-        for d in &other.directives {
-            if !self.directives.iter().any(|x| x.name == d.name) {
-                self.directives.push(d.clone());
-            }
-        }
-        for r in &other.roles {
-            if !self.roles.iter().any(|x| x.name == r.name) {
-                self.roles.push(r.clone());
-            }
-        }
     }
 
     /// The directive called `name`, if declared.
@@ -467,6 +452,164 @@ fn is_zero(value: &u32) -> bool {
     *value == 0
 }
 
+/// An empty JSON object, `{}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Empty {}
+
+/// A piece of build data a hook reads or writes. Encoded as a one-key map,
+/// e.g. `{"node": "section"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Data {
+    /// Nodes of a kind (e.g. `"heading"` or `"custom:mermaid"`).
+    Node(String),
+    /// A document metadata key.
+    Metadata(String),
+    /// A named export of a project-scope hook.
+    Export(String),
+    /// The set of documents itself.
+    Documents(Empty),
+    /// Anything.
+    Any(Empty),
+}
+
+impl Data {
+    /// Whether `name` is a valid export name: non-empty, ASCII letters,
+    /// digits, `-`, `_` and `.`.
+    pub fn is_valid_export_name(name: &str) -> bool {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    }
+}
+
+/// What a hook is run on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// Once per document.
+    Document,
+    /// Once per project.
+    Project,
+}
+
+/// The phase of the build a hook runs in; stages run in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    /// Shapes the document tree.
+    Structure,
+    /// Resolves references and collects project data.
+    Resolve,
+    /// Adds to the resolved documents.
+    Decorate,
+    /// Puts together what rendering needs.
+    Assemble,
+}
+
+/// A hook a plugin runs in the build graph.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct HookDecl {
+    /// The hook's id, unique within the plugin.
+    pub id: String,
+    /// What the hook is run on.
+    pub scope: Scope,
+    /// The phase it runs in.
+    pub stage: Stage,
+    /// What it reads; omitted means anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<Vec<Data>>,
+    /// What it writes; omitted means anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writes: Option<Vec<Data>>,
+    /// Hooks that must run after this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<String>,
+    /// Hooks that must run before this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
+}
+
+impl HookDecl {
+    /// What the hook reads; `[any]` if it did not say.
+    pub fn reads(&self) -> Vec<Data> {
+        self.reads
+            .clone()
+            .unwrap_or_else(|| vec![Data::Any(Empty {})])
+    }
+
+    /// What the hook writes; `[any]` if it did not say.
+    pub fn writes(&self) -> Vec<Data> {
+        self.writes
+            .clone()
+            .unwrap_or_else(|| vec![Data::Any(Empty {})])
+    }
+
+    /// The node kinds the hook reads.
+    pub fn node_filter(&self) -> Vec<&str> {
+        self.reads
+            .iter()
+            .flatten()
+            .filter_map(|d| match d {
+                Data::Node(kind) => Some(kind.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A node kind a plugin defines.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct NodeDefinition {
+    /// The kind, e.g. `"custom:admonition"`.
+    pub name: String,
+    /// Whether this replaces another plugin's definition of the same name.
+    #[serde(rename = "override", default, skip_serializing_if = "is_false")]
+    pub is_override: bool,
+}
+
+/// A syntax declaration with the flag that it overrides another plugin's.
+/// On the wire the flag sits beside the declaration's own fields.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Definition<T> {
+    /// The declaration.
+    #[serde(flatten)]
+    pub syntax: T,
+    /// Whether this replaces another plugin's definition of the same name.
+    #[serde(rename = "override", default, skip_serializing_if = "is_false")]
+    pub is_override: bool,
+}
+
+/// What a plugin defines.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Defines {
+    /// Node kinds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<NodeDefinition>,
+    /// Block-level directives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub directives: Vec<Definition<DirectiveSyntax>>,
+    /// Inline roles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<Definition<RoleSyntax>>,
+}
+
+impl Defines {
+    /// Whether nothing is defined.
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty() && self.directives.is_empty() && self.roles.is_empty()
+    }
+}
+
 /// Parsing capability.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -475,32 +618,12 @@ pub struct ParseCapability {
     pub extensions: Vec<String>,
 }
 
-/// Transform capability.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct TransformCapability {
-    /// Node kinds the transformer looks at (see `Node::kind` in the doctree
-    /// crate, e.g. `"heading"` or `"custom:mermaid"`). Empty means the whole
-    /// document.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub nodes: Vec<String>,
-    /// Whether the plugin handles [`request::ParseTransformEach`]. If false,
-    /// only [`request::RenderTransformEach`] is sent.
-    #[serde(default)]
-    pub each: bool,
-}
-
 /// Rendering capability.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RenderCapability {
     /// Output formats produced, e.g. `["html"]`.
     pub formats: Vec<String>,
-    /// Whether the plugin handles [`request::RenderTransformAll`]. With no
-    /// `formats`, the plugin is not a renderer and only takes part in that
-    /// request.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub all: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -520,7 +643,7 @@ pub struct ParseParams {
     pub source: String,
     /// The file's text.
     pub text: String,
-    /// The directives and roles plugins declared ([`Capabilities::syntax`]),
+    /// The directives and roles plugins declared ([`Capabilities::defines`]),
     /// for parsers that support syntax extensions. Sent for fragments too.
     #[serde(default, skip_serializing_if = "Syntax::is_empty")]
     pub syntax: Syntax,
@@ -1048,18 +1171,6 @@ mod tests {
         assert_eq!(request::RenderTransformAll::METHOD, "render/transform/all");
         assert_eq!(request::HostParse::METHOD, "host/parse");
         assert_eq!(notification::Cancel::METHOD, "$/cancel");
-        let each = serde_json::to_value(TransformCapability {
-            each: true,
-            ..TransformCapability::default()
-        })
-        .unwrap();
-        assert_eq!(each["each"], true);
-        let all = serde_json::to_value(RenderCapability {
-            all: true,
-            ..RenderCapability::default()
-        })
-        .unwrap();
-        assert_eq!(all["all"], true);
     }
 
     #[test]
@@ -1088,5 +1199,109 @@ mod tests {
             serde_json::to_value(inline).unwrap(),
             serde_json::json!({"context": "inline"})
         );
+    }
+
+    #[test]
+    fn data_items_are_one_key_maps() {
+        let items = vec![
+            Data::Node("section".into()),
+            Data::Metadata("toc".into()),
+            Data::Export("py-objects".into()),
+            Data::Documents(Empty {}),
+            Data::Any(Empty {}),
+        ];
+        assert_eq!(
+            serde_json::to_value(&items).unwrap(),
+            serde_json::json!([
+                {"node": "section"}, {"metadata": "toc"}, {"export": "py-objects"},
+                {"documents": {}}, {"any": {}}
+            ])
+        );
+    }
+
+    #[test]
+    fn hook_decl_defaults_to_any() {
+        let h: HookDecl = serde_json::from_value(serde_json::json!(
+            {"id": "x", "scope": "document", "stage": "resolve"}))
+        .unwrap();
+        assert_eq!(h.reads(), vec![Data::Any(Empty {})]);
+        assert_eq!(h.writes(), vec![Data::Any(Empty {})]);
+        assert!(h.node_filter().is_empty());
+    }
+
+    #[test]
+    fn node_filter_lists_node_reads() {
+        let h = HookDecl {
+            id: "x".into(),
+            scope: Scope::Document,
+            stage: Stage::Structure,
+            reads: Some(vec![
+                Data::Node("heading".into()),
+                Data::Metadata("m".into()),
+            ]),
+            writes: None,
+            before: vec![],
+            after: vec![],
+        };
+        assert_eq!(h.node_filter(), vec!["heading"]);
+    }
+
+    #[test]
+    fn unknown_scope_is_a_decode_error() {
+        let r: Result<HookDecl, _> = serde_json::from_value(serde_json::json!(
+            {"id": "x", "scope": "workspace", "stage": "resolve"}));
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn stages_are_ordered() {
+        assert!(
+            Stage::Structure < Stage::Resolve
+                && Stage::Resolve < Stage::Decorate
+                && Stage::Decorate < Stage::Assemble
+        );
+    }
+
+    #[test]
+    fn override_is_spelled_override_on_the_wire() {
+        let d = NodeDefinition {
+            name: "custom:admonition".into(),
+            is_override: true,
+        };
+        assert_eq!(
+            serde_json::to_value(&d).unwrap(),
+            serde_json::json!({"name": "custom:admonition", "override": true})
+        );
+    }
+
+    #[test]
+    fn definition_override_is_flattened() {
+        let mut d = Definition {
+            syntax: RoleSyntax {
+                name: "py:*".into(),
+            },
+            is_override: true,
+        };
+        assert_eq!(
+            serde_json::to_value(&d).unwrap(),
+            serde_json::json!({"name": "py:*", "override": true})
+        );
+        d.is_override = false;
+        assert_eq!(
+            serde_json::to_value(&d).unwrap(),
+            serde_json::json!({"name": "py:*"})
+        );
+        let back: Definition<RoleSyntax> =
+            serde_json::from_value(serde_json::json!({"name": "py:*", "override": true})).unwrap();
+        assert!(back.is_override);
+    }
+
+    #[test]
+    fn export_names() {
+        assert!(Data::is_valid_export_name("toc.collected"));
+        assert!(Data::is_valid_export_name("py-objects_2"));
+        assert!(!Data::is_valid_export_name(""));
+        assert!(!Data::is_valid_export_name("a b"));
+        assert!(!Data::is_valid_export_name("caf\u{e9}"));
     }
 }
