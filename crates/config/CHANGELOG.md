@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/lsdocs/lsdocs-protocol/compare/lsdocs-config/v0.1.0...lsdocs-config/v0.2.0) - 2026-12-04
+
+### Added
+
+- give the project a name and version ([#32](https://github.com/lsdocs/lsdocs-protocol/pull/32))
+
+### Fixed
+
+- name the parser-myst builtin in place of parser-markdown ([#18](https://github.com/lsdocs/lsdocs-protocol/pull/18))
+
+### Other
+
+- say "project" and "output" instead of a generic "site" ([#28](https://github.com/lsdocs/lsdocs-protocol/pull/28))
+
 ## [0.1.0](https://github.com/lsdocs/lsdocs-protocol/releases/tag/lsdocs-config/v0.1.0) - 2026-11-22
 
 ### Added

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/lsdocs/lsdocs-protocol/compare/lsdocs-protocol/v0.1.0...lsdocs-protocol/v0.2.0) - 2026-12-04
+
+### Added
+
+- give the project a name and version ([#32](https://github.com/lsdocs/lsdocs-protocol/pull/32))
+- *(syntax)* let a role declaration cover a domain ([#30](https://github.com/lsdocs/lsdocs-protocol/pull/30))
+- *(protocol)* [**breaking**] render/transform/all reaches every plugin with render.all ([#26](https://github.com/lsdocs/lsdocs-protocol/pull/26))
+- *(protocol)* [**breaking**] split project from site and add fragment parsing ([#24](https://github.com/lsdocs/lsdocs-protocol/pull/24))
+
+### Other
+
+- say "project" and "output" instead of a generic "site" ([#28](https://github.com/lsdocs/lsdocs-protocol/pull/28))
+- *(spec)* serve restarts plugins when their config_files change ([#21](https://github.com/lsdocs/lsdocs-protocol/pull/21))
+
 ## [0.1.0](https://github.com/lsdocs/lsdocs-protocol/releases/tag/lsdocs-protocol/v0.1.0) - 2026-11-22
 
 ### Added
