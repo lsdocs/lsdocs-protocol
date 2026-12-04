@@ -301,8 +301,10 @@ In order:
 | `assemble` | no, after render | Project files made from every rendered page: a sitemap, a search index. |
 
 `assemble` hooks have `project` scope only and read the `pages` export:
-a list with one entry per rendered page, sorted by source path, each a
-map `{source, path, metadata, data?}` (`path` is relative to the output
+a list with one entry per rendered page: the parsed documents in their
+existing order, then the generated ones, in the order of the hooks that
+generated them (and, within one hook, the order it returned them). Each
+is a map `{source, path, metadata, data?}` (`path` is relative to the output
 directory; `data` is what the page's `render` result carried, if any: a
 value of any shape, such as the page's entry in a search index). The host keeps a page's `data` with its
 cached `render` result, so a page that is not rendered again still has
@@ -347,6 +349,12 @@ A hook with no `reads` / `writes` reads and writes `any`: it is related
 to every hook in its stage, so it runs serialized by config order. Slow,
 never mis-ordered.
 
+A hook that writes `any` counts as the writer of an export it does not
+read itself, if it is ordered before every hook that reads that export.
+This is how legacy hooks work: a transformer's results are exported as
+`<config name>.collected`, and the hooks that read that export wait for
+the transformer's hooks.
+
 ### Running the graph
 
 - **Per document, no barrier.** Each document walks the document hooks in
@@ -364,15 +372,18 @@ never mis-ordered.
   export runs, the host sends it the export once, with the request
   `export`. The plugin keeps it for its hooks; hook requests do not
   carry export values.
-- **Same document, unrelated hooks.** Hooks that write no node kind
-  return metadata changes or export values, not a document, so the host
-  may run them at once on one document and merge their results
-  (unrelated means their metadata keys differ). Hooks that write node
-  kinds on one document run one after another, in graph order.
+- **Same document, unrelated hooks.** Two unrelated document hooks may
+  run in either order on a document. The host runs one hook at a time on
+  a document, and a later unrelated hook may pass an earlier one that is
+  waiting for a project hook or an export. The output does not depend on
+  this, as long as the declarations are accurate. Accuracy is the plugin
+  author's responsibility. Related hooks always run in graph order.
 - **Generated documents.** A project hook that writes `documents`
   returns new documents, each with a `source` path no other document
-  has. They join the set and go through every document hook ordered
-  after it; hooks ordered before it never see them. The host normalizes
+  has. They join the set and go through the document hooks the generating
+  hook precedes, not every later hook; hooks that do not come after it
+  never see them. A hook that wants generated documents declares reads
+  `documents`. The host normalizes
   them and sets `generated: true` in their `metadata` (replacing any
   value the hook gave), so renderers can tell they have no source file.
   A generated document whose path is taken (or not a safe relative
