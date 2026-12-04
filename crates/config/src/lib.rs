@@ -530,9 +530,7 @@ mod tests {
             "{}",
             r#"{ other = "x" }"#,
         ] {
-            let src = format!(
-                "[[plugins]]\nname = \"a\"\nbuiltin = \"x\"\noverrides = [{item}]\n"
-            );
+            let src = format!("[[plugins]]\nname = \"a\"\nbuiltin = \"x\"\noverrides = [{item}]\n");
             let e = Config::from_toml(&src).unwrap_err();
             assert!(e.to_string().contains("overrides"), "{item}: {e}");
         }

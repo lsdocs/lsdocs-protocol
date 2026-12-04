@@ -862,9 +862,9 @@ pub struct RenderResult {
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
-    /// Data about the page, in any shape the plugin likes, handed back to
-    /// it in [`RenderedPage::data`] at `RenderTransformAll`
-    /// (a search index's entry for the page, say). Cached with the
+    /// Data about the page, in any shape the plugin likes, carried in
+    /// [`RenderedPage::data`] in the `pages` export that `assemble` hooks
+    /// read (a search index's entry for the page, say). Cached with the
     /// result, so a page that is not rendered again keeps it. Omitted
     /// when null.
     #[serde(default, skip_serializing_if = "Value::is_null")]
@@ -892,7 +892,7 @@ pub struct RenderedPage {
     /// Where the page was written, relative to the output directory, with
     /// `/` separators, e.g. `guide/intro.html`.
     pub path: String,
-    /// The document's metadata after the transform phase.
+    /// The document's metadata after the hooks ran.
     #[serde(default, skip_serializing_if = "Metadata::is_empty")]
     pub metadata: Metadata,
     /// The `data` of the page's [`RenderResult`]. Omitted when null.
