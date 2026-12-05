@@ -17,13 +17,16 @@ The wire protocol between the lsdocs host and its plugins:
   messages, generated from the types by `tools/gen` (`nur gen`). Each
   release attaches `schema.tar.gz`; https://lsdocs.github.io serves them.
 
-`PROTOCOL_VERSION` is `"1.0-rc.1"`, a release candidate that must match
+`PROTOCOL_VERSION` is `"1.0-rc.2"`, a release candidate that must match
 exactly until 1.0 (see "Versions" in the spec).
 
 ## Known limitations
 
 - Transformers receive whole documents and return whole documents.
 - Project-wide data (the navigation) is sent with every page.
+- `overrides` in a `[[plugins]]` entry names definitions (node kinds,
+  directives, roles), not hooks; there is no way to reorder or replace a
+  single hook from config.
 
 ## TODO
 
@@ -31,3 +34,6 @@ exactly until 1.0 (see "Versions" in the spec).
       back (decide with benchmarks, before 1.0).
 - [ ] Share project-wide data (the navigation) once instead of per page
       (open; when the navigation's cost matters).
+- [ ] Run hooks that write no node kind concurrently on one document and
+      merge their metadata patches and exports (the spec allows it; the
+      host may still run them one at a time).

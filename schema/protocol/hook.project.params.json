@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HookProjectParams",
+  "description": "Parameters of [`request::HookProject`].",
+  "type": "object",
+  "properties": {
+    "hook": {
+      "description": "The id of the hook to run, as declared in [`Capabilities::hooks`].",
+      "type": "string"
+    }
+  },
+  "required": [
+    "hook"
+  ]
+}

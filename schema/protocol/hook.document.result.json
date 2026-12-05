@@ -1,17 +1,48 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ParseTransformEachParams",
-  "description": "Parameters of [`request::ParseTransformEach`].",
+  "title": "HookDocumentResult",
+  "description": "Result of [`request::HookDocument`]. Every field is optional.",
   "type": "object",
   "properties": {
+    "dependencies": {
+      "description": "Files the result depends on, as in [`ParseResult::dependencies`].",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "diagnostics": {
+      "description": "Problems found.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Diagnostic"
+      }
+    },
     "document": {
-      "description": "The document to collect from.",
-      "$ref": "#/$defs/Document"
+      "description": "The document, if the hook changed its tree.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Document"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "exports": {
+      "description": "Values to export by name.",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "metadata": {
+      "description": "Metadata to merge into the document's; a `null` value removes the key.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
     }
   },
-  "required": [
-    "document"
-  ],
   "$defs": {
     "Admonition": {
       "description": "See [`Node::Admonition`].",
@@ -300,6 +331,49 @@
           ]
         }
       }
+    },
+    "Diagnostic": {
+      "description": "A problem to report to the user, modeled on LSP diagnostics.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "A short identifier for the kind of problem, e.g. `\"broken-link\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "What is wrong.",
+          "type": "string"
+        },
+        "severity": {
+          "description": "How serious the problem is.",
+          "$ref": "#/$defs/Severity"
+        },
+        "source": {
+          "description": "Source file the problem is in, relative to the source directory, or\nabsolute for a file outside it (see [`Origin`]); `/` separators.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "span": {
+          "description": "Where in `source` the problem is.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "severity",
+        "message"
+      ]
     },
     "Document": {
       "description": "A parsed source document.",
@@ -1378,6 +1452,31 @@
           ]
         }
       }
+    },
+    "Severity": {
+      "description": "Severity of a [`Diagnostic`].",
+      "oneOf": [
+        {
+          "description": "The build fails.",
+          "type": "string",
+          "const": "error"
+        },
+        {
+          "description": "Probably a mistake, but the build continues.",
+          "type": "string",
+          "const": "warning"
+        },
+        {
+          "description": "Worth knowing.",
+          "type": "string",
+          "const": "info"
+        },
+        {
+          "description": "A suggestion.",
+          "type": "string",
+          "const": "hint"
+        }
+      ]
     },
     "Span": {
       "description": "A byte range within the document's source text.\n\nOffsets count UTF-8 bytes from the start of the source, and `end` is\nexclusive. The source file is the enclosing [`Document::source`].",

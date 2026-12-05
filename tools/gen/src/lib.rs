@@ -69,12 +69,11 @@ pub fn outputs() -> io::Result<Vec<Output>> {
     request::<request::Initialize>(&mut out, ex.initialize_params, ex.initialize_result);
     request::<request::Shutdown>(&mut out, (), ());
     request::<request::Parse>(&mut out, ex.parse_params, ex.parse_result);
-    request::<request::ParseTransformEach>(&mut out, ex.collect_params, ex.collect_result);
-    request::<request::RenderTransformEach>(&mut out, ex.apply_params, ex.apply_result);
-    request::<request::ParseTransformAll>(&mut out, ex.collected_params, ex.collected_result);
+    request::<request::HookDocument>(&mut out, ex.hook_document_params, ex.hook_document_result);
+    request::<request::HookProject>(&mut out, ex.hook_project_params, ex.hook_project_result);
+    request::<request::Export>(&mut out, ex.export_params, ());
     request::<request::Render>(&mut out, ex.render_params, ex.render_result);
     request::<request::HostParse>(&mut out, ex.host_parse_params, ex.host_parse_result);
-    request::<request::RenderTransformAll>(&mut out, ex.render_all_params, ex.render_all_result);
     notification::<notification::Initialized>(&mut out, ());
     notification::<notification::Exit>(&mut out, ());
     notification::<notification::Cancel>(&mut out, ex.cancel);
@@ -156,7 +155,7 @@ fn walk(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// File stem for a method name: `parse/transform/each` -> `transform.collect`,
+/// File stem for a method name: `hook/document` -> `hook.document`,
 /// `$/cancel` -> `cancel`.
 fn stem(method: &str) -> String {
     method.trim_start_matches("$/").replace('/', ".")
@@ -283,7 +282,19 @@ mod tests {
     #[test]
     fn method_stems() {
         assert_eq!(stem("parse/transform/each"), "parse.transform.each");
+        assert_eq!(stem("hook/document"), "hook.document");
         assert_eq!(stem("$/cancel"), "cancel");
         assert_eq!(stem("parse"), "parse");
+    }
+
+    #[test]
+    fn old_transform_methods_are_not_generated() {
+        let paths: Vec<String> = outputs().unwrap().into_iter().map(|o| o.path).collect();
+        assert!(
+            paths
+                .iter()
+                .any(|p| p == "schema/protocol/hook.document.params.json")
+        );
+        assert!(paths.iter().all(|p| !p.contains("transform")));
     }
 }
