@@ -737,108 +737,6 @@ pub struct ParseResult {
     pub dependencies: Vec<String>,
 }
 
-/// Not on the wire since 1.0-rc.2; kept for the SDK's legacy traits.
-/// Parameters of `ParseTransformEach`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ParseTransformEachParams {
-    /// The document to collect from.
-    pub document: Document,
-}
-
-/// Not on the wire since 1.0-rc.2; kept for the SDK's legacy traits.
-/// Result of `ParseTransformEach`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ParseTransformEachResult {
-    /// Data gathered from the document, in any shape the plugin likes.
-    #[serde(default)]
-    pub data: Value,
-    /// Problems found.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub diagnostics: Vec<Diagnostic>,
-    /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the project directory
-    /// (`project.root`), with `/` separators. A cached result is only reused
-    /// while they are unchanged (a file that did not exist must still not
-    /// exist), and `lsdocs serve` rebuilds when they change. List files
-    /// looked for but missing too.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dependencies: Vec<String>,
-}
-
-/// Not on the wire since 1.0-rc.2; kept for the SDK's legacy traits.
-/// Parameters of `ParseTransformAll`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ParseTransformAllParams {
-    /// What this plugin collected from every document: a map from each
-    /// document's `source` to its collected `data`.
-    #[serde(default)]
-    pub collected: Value,
-}
-
-/// Not on the wire since 1.0-rc.2; kept for the SDK's legacy traits.
-/// Result of `ParseTransformAll`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ParseTransformAllResult {
-    /// Documents the plugin generates, with no source file: each one's
-    /// `source` is a path no source file has (it names the output, as a
-    /// source path would). The host normalizes them, and they go through
-    /// this plugin's apply pass, the transformers after it and rendering
-    /// like any other document.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub documents: Vec<Document>,
-    /// Problems found.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub diagnostics: Vec<Diagnostic>,
-    /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the project directory
-    /// (`project.root`), with `/` separators. A cached result is only reused
-    /// while they are unchanged (a file that did not exist must still not
-    /// exist), and `lsdocs serve` rebuilds when they change. List files
-    /// looked for but missing too.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dependencies: Vec<String>,
-}
-
-/// Not on the wire since 1.0-rc.2; kept for the SDK's legacy traits.
-/// Parameters of `RenderTransformEach`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RenderTransformEachParams {
-    /// The document to transform.
-    pub document: Document,
-    /// What this plugin collected from every document: a map from each
-    /// document's `source` to its collected `data`. Null if the plugin does
-    /// not collect. Over the wire the host leaves it null and sends it once
-    /// beforehand with `ParseTransformAll`; the plugin SDK fills
-    /// it back in, so handlers always see it here.
-    #[serde(default)]
-    pub collected: Value,
-}
-
-/// Not on the wire since 1.0-rc.2; kept for the SDK's legacy traits.
-/// Result of `RenderTransformEach`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RenderTransformEachResult {
-    /// The transformed document.
-    pub document: Document,
-    /// Problems found.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub diagnostics: Vec<Diagnostic>,
-    /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the project directory
-    /// (`project.root`), with `/` separators. A cached result is only reused
-    /// while they are unchanged (a file that did not exist must still not
-    /// exist), and `lsdocs serve` rebuilds when they change. List files
-    /// looked for but missing too.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dependencies: Vec<String>,
-}
-
 /// Parameters of [`request::Render`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -871,18 +769,6 @@ pub struct RenderResult {
     pub data: Value,
 }
 
-/// Not on the wire since 1.0-rc.2; kept for the SDK's legacy traits.
-/// Parameters of `RenderTransformAll`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RenderTransformAllParams {
-    /// Output format the pages were rendered to.
-    pub format: String,
-    /// Every page rendered, sorted by source path.
-    #[serde(default)]
-    pub pages: Vec<RenderedPage>,
-}
-
 /// A page written by the render phase.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -898,19 +784,6 @@ pub struct RenderedPage {
     /// The `data` of the page's [`RenderResult`]. Omitted when null.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub data: Value,
-}
-
-/// Not on the wire since 1.0-rc.2; kept for the SDK's legacy traits.
-/// Result of `RenderTransformAll`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RenderTransformAllResult {
-    /// Extra files to write.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub files: Vec<OutputFile>,
-    /// Problems found.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub diagnostics: Vec<Diagnostic>,
 }
 
 /// Parameters of [`request::HookDocument`].
@@ -1225,9 +1098,9 @@ mod tests {
             }
             .into(),
         );
-        round_trip(&RenderTransformEachParams {
+        round_trip(&HookDocumentParams {
+            hook: "toc/apply".into(),
             document,
-            collected: serde_json::json!({"index.md": ["Hello"]}),
         });
     }
 

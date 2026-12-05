@@ -355,7 +355,8 @@ never mis-ordered.
 
 A hook that writes `any` counts as the writer of an export it does not
 read itself, if it is ordered before every hook that reads that export.
-This is how legacy hooks work: a transformer's results are exported as
+This lets a plugin written for the 1.0-rc.1 passes run them as
+undeclared hooks: a transformer's results are exported as, say,
 `<config name>.collected`, and the hooks that read that export wait for
 the transformer's hooks.
 
