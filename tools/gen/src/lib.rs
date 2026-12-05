@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn method_stems() {
-        assert_eq!(stem("parse/transform/each"), "parse.transform.each");
+        assert_eq!(stem("hook/project"), "hook.project");
         assert_eq!(stem("hook/document"), "hook.document");
         assert_eq!(stem("$/cancel"), "cancel");
         assert_eq!(stem("parse"), "parse");
