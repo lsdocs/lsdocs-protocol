@@ -341,8 +341,8 @@ These are startup errors, naming the hooks involved:
 - a cycle among `before` / `after`;
 - a hook that reads an export ordered before a hook that writes it (an
   export is only read once complete);
-- an export written both by document hooks and by a project hook, or by
-  two project hooks (its shape would be ambiguous);
+- an export declared as written both by document hooks and by a project
+  hook, or by two project hooks (its shape would be ambiguous);
 - a hook that writes `pages`, or reads it outside `assemble`.
 
 Across stages a reader may come before a writer of a node kind or
@@ -353,9 +353,9 @@ The resulting order is fixed at startup, so it never depends on timing.
 ### Undeclared
 
 A hook with no `reads` / `writes` reads and writes `any`: it is related
-to every hook, in every stage, so it runs after the hooks of earlier
-stages, before those of later ones, and serialized by config order with
-those of its own stage. Slow, never mis-ordered.
+to every hook that reads or writes anything, so it runs after those of
+earlier stages, before those of later ones, and one at a time with those
+of its own stage, ordered by the usual rules. Slow, never mis-ordered.
 
 A hook that writes `any` counts as the writer of an export it does not
 read itself, if it is ordered before every hook that reads that export.
