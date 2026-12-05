@@ -314,7 +314,8 @@ it. A renderer that wants a site-wide file declares an `assemble` hook.
 
 Two hooks are **related** if one writes a data item the other reads or
 writes (`any` overlaps everything), or a `before` / `after` names one
-from the other. Unrelated hooks are not ordered: they may run at once.
+from the other. Unrelated hooks are not ordered: they may run at once,
+though never two on one document (see Running the graph).
 
 Related hooks are ordered by, in turn:
 
@@ -350,8 +351,9 @@ The resulting order is fixed at startup, so it never depends on timing.
 ### Undeclared
 
 A hook with no `reads` / `writes` reads and writes `any`: it is related
-to every hook in its stage, so it runs serialized by config order. Slow,
-never mis-ordered.
+to every hook, in every stage, so it runs after the hooks of earlier
+stages, before those of later ones, and serialized by config order with
+those of its own stage. Slow, never mis-ordered.
 
 A hook that writes `any` counts as the writer of an export it does not
 read itself, if it is ordered before every hook that reads that export.
