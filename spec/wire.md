@@ -254,7 +254,7 @@ Each hook has:
 | `stage` | yes | One of the stages below. |
 | `reads` | no | Data items. Omitted means `[{"any": {}}]`. |
 | `writes` | no | Data items. Omitted means `[{"any": {}}]`. |
-| `before`, `after` | no | Hook references (`"<plugin>/<id>"`) or `"<plugin>/*"`. A reference to a plugin that is not configured is ignored. |
+| `before`, `after` | no | Hook references (`"<plugin>/<id>"`) or `"<plugin>/*"`. A reference to a plugin that is not configured is ignored; one naming a hook a configured plugin does not have is ignored with a warning. |
 
 The plugin name in a reference is the plugin's own name (`plugin.name` in
 its `initialize` result), not its name in `lsdocs.toml`, so references
@@ -278,7 +278,8 @@ Node kinds are named as in the document tree (`"heading"`,
 hooks, of its own plugin or others: an inventory of objects, a set of
 labels. Export names are non-empty, made of ASCII letters, digits, `-`,
 `_` and `.`, and global to the project. The host provides one export of
-its own, `pages` (see Stages).
+its own, `pages` (see Stages); no hook may write it, and only `assemble`
+hooks may read it.
 
 Which documents a document hook is sent: those containing a node kind
 named in its `reads` (as the document is when the hook's turn comes), or
@@ -314,7 +315,8 @@ it. A renderer that wants a site-wide file declares an `assemble` hook.
 
 Two hooks are **related** if one writes a data item the other reads or
 writes (`any` overlaps everything), or a `before` / `after` names one
-from the other. Unrelated hooks are not ordered: they may run at once.
+from the other. Unrelated hooks are not ordered: they may run at once,
+though never two on one document (see Running the graph).
 
 Related hooks are ordered by, in turn:
 
@@ -340,7 +342,8 @@ These are startup errors, naming the hooks involved:
 - a hook that reads an export ordered before a hook that writes it (an
   export is only read once complete);
 - an export written both by document hooks and by a project hook, or by
-  two project hooks (its shape would be ambiguous).
+  two project hooks (its shape would be ambiguous);
+- a hook that writes `pages`, or reads it outside `assemble`.
 
 Across stages a reader may come before a writer of a node kind or
 metadata key; it then sees the tree as it was before the write.
@@ -350,11 +353,15 @@ The resulting order is fixed at startup, so it never depends on timing.
 ### Undeclared
 
 A hook with no `reads` / `writes` reads and writes `any`: it is related
-to every hook in its stage, so it runs serialized by config order. Slow,
-never mis-ordered.
+to every hook, in every stage, so it runs after the hooks of earlier
+stages, before those of later ones, and serialized by config order with
+those of its own stage. Slow, never mis-ordered.
 
 A hook that writes `any` counts as the writer of an export it does not
 read itself, if it is ordered before every hook that reads that export.
+When no hook declares writing the export, a project hook among these
+that returns it gives its whole value (the last such hook, if several
+do); otherwise their document hooks' values make it, one per document.
 This lets a plugin written for the 1.0-rc.1 passes declare each pass as
 an undeclared hook: a transformer's results are exported as, say,
 `<config name>.collected`, and the hooks that read that export wait for
