@@ -323,7 +323,11 @@ Related hooks are ordered by, in turn:
 3. **Data flow**: a writer before a reader of the same item, when the
    flow goes one way only. When each writes something the other reads
    (two hooks that both rewrite `section`, say), this rule does not
-   decide.
+   decide. Pairs whose one-way flow includes an export are ordered
+   first, then the other pairs; each order also orders the pairs it
+   implies, so an export's writer and reader are never put in the wrong
+   order by a node or metadata flow that runs the other way through a
+   third hook.
 4. **Config order** of their plugins, then the plugin's own order of its
    hooks.
 
