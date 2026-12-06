@@ -357,15 +357,10 @@ to every hook that reads or writes anything, so it runs after those of
 earlier stages, before those of later ones, and one at a time with those
 of its own stage, ordered by the usual rules. Slow, never mis-ordered.
 
-A hook that writes `any` counts as the writer of an export it does not
-read itself, if it is ordered before every hook that reads that export.
-When no hook declares writing the export, a project hook among these
-that returns it gives its whole value (the last such hook, if several
-do); otherwise their document hooks' values make it, one per document.
-This lets a plugin written for the 1.0-rc.1 passes declare each pass as
-an undeclared hook: a transformer's results are exported as, say,
-`<config name>.collected`, and the hooks that read that export wait for
-the transformer's hooks.
+Writing `any` covers every node kind, metadata key and the document
+set, but no export: a hook writes an export only if it names it in
+`writes`. An export result from a hook that does not name the export is
+ignored, and readers of an export no hook writes get `{}`.
 
 ### Running the graph
 
