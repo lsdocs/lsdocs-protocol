@@ -113,10 +113,29 @@ pub struct PluginEntry {
     pub transport: Option<Transport>,
     /// Glob patterns limiting which source files this plugin handles.
     pub files: Option<Vec<String>>,
+    /// Definitions of other plugins that this entry overrides, so a clash
+    /// between plugins the project cannot edit is settled here. Each item
+    /// names exactly one thing: `{ node = "custom:x" }`,
+    /// `{ directive = "note" }` or `{ role = "ref" }`.
+    pub overrides: Option<Vec<DefinitionRef>>,
     /// No longer supported, and an error: a plugin's settings are its own
     /// files under `.config/`, next to `lsdocs.toml`. Kept so the error
     /// can say so.
     pub options: Option<Value>,
+}
+
+/// A definition a plugin entry marks as an override: one node kind,
+/// directive or role, written as a table with a single key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DefinitionRef {
+    /// A node kind, e.g. `custom:admonition`.
+    Node(String),
+    /// A directive name, e.g. `note`.
+    Directive(String),
+    /// A role name, e.g. `ref`.
+    Role(String),
 }
 
 /// Runtime for script plugins.
@@ -176,6 +195,8 @@ pub struct Plugin {
     /// Glob patterns limiting which source files this plugin handles; empty
     /// means no limit beyond the plugin's own capabilities.
     pub files: Vec<String>,
+    /// Definitions this plugin overrides; empty when none.
+    pub overrides: Vec<DefinitionRef>,
 }
 
 /// How a plugin is run.
@@ -384,6 +405,7 @@ fn validate_plugin(entry: PluginEntry, at: &str, problems: &mut Vec<Problem>) ->
         name: entry.name,
         launch: launch?,
         files: entry.files.unwrap_or_default(),
+        overrides: entry.overrides.unwrap_or_default(),
     })
 }
 
@@ -480,6 +502,45 @@ impl std::error::Error for ConfigError {}
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
     use super::*;
+
+    #[test]
+    fn plugin_overrides_parse() {
+        let c = Config::from_toml(
+            r#"
+            [[plugins]]
+            name = "a"
+            builtin = "x"
+            overrides = [{ directive = "note" }, { node = "custom:admonition" }]
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            c.plugins[0].overrides,
+            vec![
+                DefinitionRef::Directive("note".into()),
+                DefinitionRef::Node("custom:admonition".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn an_override_names_exactly_one_thing() {
+        for item in [
+            r#"{ directive = "note", role = "ref" }"#,
+            "{}",
+            r#"{ other = "x" }"#,
+        ] {
+            let src = format!("[[plugins]]\nname = \"a\"\nbuiltin = \"x\"\noverrides = [{item}]\n");
+            let e = Config::from_toml(&src).unwrap_err();
+            assert!(e.to_string().contains("overrides"), "{item}: {e}");
+        }
+    }
+
+    #[test]
+    fn overrides_default_to_empty() {
+        let c = Config::from_toml("[[plugins]]\nname = \"a\"\nbuiltin = \"x\"\n").unwrap();
+        assert!(c.plugins[0].overrides.is_empty());
+    }
 
     const FULL: &str = r#"
 [project]

@@ -56,6 +56,17 @@
             "null"
           ]
         },
+        "defines": {
+          "description": "Node kinds, directives and roles the plugin defines. The host\npasses the resolved directives and roles to parsers\n([`ParseParams::syntax`]), which turn them into `custom` nodes.",
+          "$ref": "#/$defs/Defines"
+        },
+        "hooks": {
+          "description": "Hooks the plugin runs in the build graph.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HookDecl"
+          }
+        },
         "max_concurrency": {
           "description": "Most requests the plugin can work on at once; omitted means no\nlimit. Python plugins report 1 because of the GIL.",
           "type": [
@@ -86,21 +97,6 @@
               "type": "null"
             }
           ]
-        },
-        "syntax": {
-          "description": "Directives and roles the plugin handles. The host passes every\nplugin's syntax to parsers ([`ParseParams::syntax`]), which turn it\ninto `custom` nodes for the plugin to transform.",
-          "$ref": "#/$defs/Syntax"
-        },
-        "transform": {
-          "description": "Present if the plugin handles the transform requests.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TransformCapability"
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       }
     },
@@ -124,8 +120,105 @@
         }
       ]
     },
-    "DirectiveSyntax": {
-      "description": "A directive: what it accepts, so parsers can split its parts.",
+    "Data": {
+      "description": "A piece of build data a hook reads or writes. Encoded as a one-key map,\ne.g. `{\"node\": \"section\"}`.",
+      "oneOf": [
+        {
+          "description": "Nodes of a kind (e.g. `\"heading\"` or `\"custom:mermaid\"`).",
+          "type": "object",
+          "properties": {
+            "node": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "node"
+          ]
+        },
+        {
+          "description": "A document metadata key.",
+          "type": "object",
+          "properties": {
+            "metadata": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "metadata"
+          ]
+        },
+        {
+          "description": "A named export of a project-scope hook.",
+          "type": "object",
+          "properties": {
+            "export": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "export"
+          ]
+        },
+        {
+          "description": "The set of documents itself.",
+          "type": "object",
+          "properties": {
+            "documents": {
+              "$ref": "#/$defs/Empty"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "documents"
+          ]
+        },
+        {
+          "description": "Anything.",
+          "type": "object",
+          "properties": {
+            "any": {
+              "$ref": "#/$defs/Empty"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "any"
+          ]
+        }
+      ]
+    },
+    "Defines": {
+      "description": "What a plugin defines.",
+      "type": "object",
+      "properties": {
+        "directives": {
+          "description": "Block-level directives.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Definition"
+          }
+        },
+        "nodes": {
+          "description": "Node kinds.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeDefinition"
+          }
+        },
+        "roles": {
+          "description": "Inline roles.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Definition2"
+          }
+        }
+      }
+    },
+    "Definition": {
+      "description": "A syntax declaration with the flag that it overrides another plugin's.\nOn the wire the flag sits beside the declaration's own fields.",
       "type": "object",
       "properties": {
         "argument": {
@@ -157,11 +250,110 @@
             "$ref": "#/$defs/OptionSyntax"
           }
         },
+        "override": {
+          "description": "Whether this replaces another plugin's definition of the same name.",
+          "type": "boolean"
+        },
         "required_arguments": {
           "description": "How many arguments it requires.",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Definition2": {
+      "description": "A syntax declaration with the flag that it overrides another plugin's.\nOn the wire the flag sits beside the declaration's own fields.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The role's name, in lower case, e.g. `\"kbd\"`; or `\"<domain>:*\"`,\ne.g. `\"py:*\"`, for every role of a domain (`py:func`, `py:class`,\n...) not declared by name.",
+          "type": "string"
+        },
+        "override": {
+          "description": "Whether this replaces another plugin's definition of the same name.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Empty": {
+      "description": "An empty JSON object, `{}`.",
+      "type": "object"
+    },
+    "HookDecl": {
+      "description": "A hook a plugin runs in the build graph.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "Hooks that must run before this one.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "before": {
+          "description": "Hooks that must run after this one.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "description": "The hook's id, unique within the plugin.",
+          "type": "string"
+        },
+        "reads": {
+          "description": "What it reads; omitted means anything.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Data"
+          }
+        },
+        "scope": {
+          "description": "What the hook is run on.",
+          "$ref": "#/$defs/Scope"
+        },
+        "stage": {
+          "description": "The phase it runs in.",
+          "$ref": "#/$defs/Stage"
+        },
+        "writes": {
+          "description": "What it writes; omitted means anything.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Data"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "scope",
+        "stage"
+      ]
+    },
+    "NodeDefinition": {
+      "description": "A node kind a plugin defines.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The kind, e.g. `\"custom:admonition\"`.",
+          "type": "string"
+        },
+        "override": {
+          "description": "Whether this replaces another plugin's definition of the same name.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -226,10 +418,6 @@
       "description": "Rendering capability.",
       "type": "object",
       "properties": {
-        "all": {
-          "description": "Whether the plugin handles [`request::RenderTransformAll`]. With no\n`formats`, the plugin is not a renderer and only takes part in that\nrequest.",
-          "type": "boolean"
-        },
         "formats": {
           "description": "Output formats produced, e.g. `[\"html\"]`.",
           "type": "array",
@@ -242,56 +430,45 @@
         "formats"
       ]
     },
-    "RoleSyntax": {
-      "description": "A role: inline text with a name, e.g. `` :kbd:`Ctrl+C` ``.",
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "The role's name, in lower case, e.g. `\"kbd\"`; or `\"<domain>:*\"`,\ne.g. `\"py:*\"`, for every role of a domain (`py:func`, `py:class`,\n...) not declared by name.",
-          "type": "string"
+    "Scope": {
+      "description": "What a hook is run on.",
+      "oneOf": [
+        {
+          "description": "Once per document.",
+          "type": "string",
+          "const": "document"
+        },
+        {
+          "description": "Once per project.",
+          "type": "string",
+          "const": "project"
         }
-      },
-      "required": [
-        "name"
       ]
     },
-    "Syntax": {
-      "description": "Syntax extensions: directives and roles that plugins give meaning to.\n\nParsers read them with their format's syntax (in reStructuredText,\n`.. name:: argument` and `` :name:`text` ``; in Markdown, MyST's\n```` ```{name} argument ```` fences and `` {name}`text` ``) and make\nformat-neutral nodes of them; see \"Syntax extensions\" in\n`spec/wire.md` for the shape.",
-      "type": "object",
-      "properties": {
-        "directives": {
-          "description": "Block-level directives.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/DirectiveSyntax"
-          }
+    "Stage": {
+      "description": "The phase of the build a hook runs in; stages run in this order.",
+      "oneOf": [
+        {
+          "description": "Shapes the document tree.",
+          "type": "string",
+          "const": "structure"
         },
-        "roles": {
-          "description": "Inline roles.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/RoleSyntax"
-          }
-        }
-      }
-    },
-    "TransformCapability": {
-      "description": "Transform capability.",
-      "type": "object",
-      "properties": {
-        "each": {
-          "description": "Whether the plugin handles [`request::ParseTransformEach`]. If false,\nonly [`request::RenderTransformEach`] is sent.",
-          "type": "boolean",
-          "default": false
+        {
+          "description": "Resolves references and collects project data.",
+          "type": "string",
+          "const": "resolve"
         },
-        "nodes": {
-          "description": "Node kinds the transformer looks at (see `Node::kind` in the doctree\ncrate, e.g. `\"heading\"` or `\"custom:mermaid\"`). Empty means the whole\ndocument.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        {
+          "description": "Adds to the resolved documents.",
+          "type": "string",
+          "const": "decorate"
+        },
+        {
+          "description": "Puts together what rendering needs.",
+          "type": "string",
+          "const": "assemble"
         }
-      }
+      ]
     }
   }
 }

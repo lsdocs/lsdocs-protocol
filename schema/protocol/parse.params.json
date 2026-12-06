@@ -31,7 +31,7 @@
       "type": "string"
     },
     "syntax": {
-      "description": "The directives and roles plugins declared ([`Capabilities::syntax`]),\nfor parsers that support syntax extensions. Sent for fragments too.",
+      "description": "The directives and roles plugins declared ([`Capabilities::defines`]),\nfor parsers that support syntax extensions. Sent for fragments too.",
       "$ref": "#/$defs/Syntax"
     },
     "text": {

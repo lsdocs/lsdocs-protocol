@@ -11,15 +11,13 @@ use lsdocs_doctree::{
     Math, Paragraph, Raw, Section, Span, Strong, Table, TableCell, TableRow, ThematicBreak, text,
 };
 use lsdocs_protocol::{
-    ArgumentSyntax, CancelParams, Capabilities, ConfigInfo, ContentSyntax, Diagnostic,
-    DiagnosticsParams, DirectiveSyntax, Fragment, FragmentContext, HostParseParams,
-    InitializeParams, InitializeResult, LogLevel, LogParams, OptionSyntax, Origin, OutputFile,
-    PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult, ParseTransformAllParams,
-    ParseTransformAllResult, ParseTransformEachParams, ParseTransformEachResult, ProgramInfo,
-    ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult,
-    RenderTransformAllParams, RenderTransformAllResult, RenderTransformEachParams,
-    RenderTransformEachResult, RenderedPage, RoleSyntax, Severity, SiteInfo, Syntax,
-    TransformCapability,
+    ArgumentSyntax, CancelParams, Capabilities, ConfigInfo, ContentSyntax, Data, Defines,
+    Definition, Diagnostic, DiagnosticsParams, DirectiveSyntax, Empty, ExportParams, Fragment,
+    FragmentContext, HookDecl, HookDocumentParams, HookDocumentResult, HookProjectParams,
+    HookProjectResult, HostParseParams, InitializeParams, InitializeResult, LogLevel, LogParams,
+    OptionSyntax, Origin, OutputFile, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult,
+    ProgramInfo, ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult,
+    RoleSyntax, Scope, Severity, SiteInfo, Stage, Syntax,
 };
 use serde_json::json;
 
@@ -257,18 +255,15 @@ pub struct Messages {
     pub initialize_result: InitializeResult,
     pub parse_params: ParseParams,
     pub parse_result: ParseResult,
-    pub collect_params: ParseTransformEachParams,
-    pub collect_result: ParseTransformEachResult,
     pub host_parse_params: HostParseParams,
     pub host_parse_result: ParseResult,
-    pub collected_params: ParseTransformAllParams,
-    pub collected_result: ParseTransformAllResult,
-    pub apply_params: RenderTransformEachParams,
-    pub apply_result: RenderTransformEachResult,
     pub render_params: RenderParams,
     pub render_result: RenderResult,
-    pub render_all_params: RenderTransformAllParams,
-    pub render_all_result: RenderTransformAllResult,
+    pub hook_document_params: HookDocumentParams,
+    pub hook_document_result: HookDocumentResult,
+    pub hook_project_params: HookProjectParams,
+    pub hook_project_result: HookProjectResult,
+    pub export_params: ExportParams,
     pub cancel: CancelParams,
     pub log: LogParams,
     pub progress: ProgressParams,
@@ -318,17 +313,44 @@ impl Messages {
                     parse: Some(ParseCapability {
                         extensions: vec!["md".into(), "markdown".into()],
                     }),
-                    transform: Some(TransformCapability {
-                        nodes: vec!["heading".into(), "custom:admonition".into()],
-                        each: true,
-                    }),
                     render: Some(RenderCapability {
                         formats: vec!["html".into()],
-                        all: true,
                     }),
                     max_concurrency: Some(1),
                     cache: Some("template:3f9a2c".into()),
-                    syntax: example_syntax(),
+                    hooks: vec![
+                        HookDecl {
+                            id: "toc".into(),
+                            scope: Scope::Document,
+                            stage: Stage::Decorate,
+                            reads: Some(vec![
+                                Data::Node("section".into()),
+                                Data::Node("heading".into()),
+                            ]),
+                            writes: Some(vec![Data::Metadata("toc".into())]),
+                            before: vec![],
+                            after: vec![],
+                        },
+                        HookDecl {
+                            id: "index".into(),
+                            scope: Scope::Project,
+                            stage: Stage::Structure,
+                            reads: None,
+                            writes: Some(vec![Data::Documents(Empty {})]),
+                            before: vec![],
+                            after: vec![],
+                        },
+                    ],
+                    defines: Defines {
+                        nodes: vec![],
+                        directives: vec![],
+                        roles: vec![Definition {
+                            syntax: RoleSyntax {
+                                name: "py:*".into(),
+                            },
+                            is_override: false,
+                        }],
+                    },
                 },
                 config_files: vec!["lsdocs/toc/settings.toml".into()],
             },
@@ -343,14 +365,6 @@ impl Messages {
                 document: doc.clone(),
                 diagnostics: vec![],
                 dependencies: vec!["docs/snippets/install.sh".into()],
-            },
-            collect_params: ParseTransformEachParams {
-                document: doc.clone(),
-            },
-            collect_result: ParseTransformEachResult {
-                data: json!({"headings": [{"id": "getting-started", "level": 1}]}),
-                diagnostics: vec![],
-                dependencies: vec![],
             },
             host_parse_params: HostParseParams {
                 extension: "md".into(),
@@ -380,13 +394,40 @@ impl Messages {
                 diagnostics: vec![],
                 dependencies: vec![],
             },
-            collected_params: ParseTransformAllParams {
-                collected: json!({
-                    "guide/getting-started.md": {"headings": [{"id": "getting-started", "level": 1}]},
-                    "index.md": {"headings": []},
-                }),
+            render_params: RenderParams {
+                document: doc.clone(),
+                format: "html".into(),
             },
-            collected_result: ParseTransformAllResult {
+            render_result: RenderResult {
+                output: "<h1 id=\"getting-started\">Getting started</h1>\n"
+                    .as_bytes()
+                    .to_vec(),
+                extension: "html".into(),
+                diagnostics: vec![],
+                data: json!({"words": 2}),
+            },
+            hook_document_params: HookDocumentParams {
+                hook: "toc".into(),
+                document: doc.clone(),
+            },
+            hook_document_result: HookDocumentResult {
+                document: None,
+                metadata: Some(BTreeMap::from([
+                    ("toc".into(), json!([{"id": "getting-started", "level": 1}])),
+                    ("draft".into(), json!(null)),
+                ])),
+                exports: BTreeMap::from([(
+                    "headings".into(),
+                    json!([{"id": "getting-started", "level": 1}]),
+                )]),
+                diagnostics: vec![warning.clone()],
+                dependencies: vec![],
+            },
+            hook_project_params: HookProjectParams {
+                hook: "index".into(),
+            },
+            hook_project_result: HookProjectResult {
+                exports: BTreeMap::new(),
                 documents: vec![{
                     let mut index = Document::new("genindex.md");
                     index.metadata.insert("nav_exclude".into(), json!(true));
@@ -400,48 +441,16 @@ impl Messages {
                     ];
                     index
                 }],
-                diagnostics: vec![],
-                dependencies: vec![],
-            },
-            apply_params: RenderTransformEachParams {
-                document: doc.clone(),
-                collected: json!({
-                    "guide/getting-started.md": {"headings": [{"id": "getting-started", "level": 1}]},
-                    "index.md": {"headings": []},
-                }),
-            },
-            apply_result: RenderTransformEachResult {
-                document: doc.clone(),
-                diagnostics: vec![warning.clone()],
-                dependencies: vec![],
-            },
-            render_params: RenderParams {
-                document: doc,
-                format: "html".into(),
-            },
-            render_result: RenderResult {
-                output: "<h1 id=\"getting-started\">Getting started</h1>\n"
-                    .as_bytes()
-                    .to_vec(),
-                extension: "html".into(),
-                diagnostics: vec![],
-                data: json!({"words": 2}),
-            },
-            render_all_params: RenderTransformAllParams {
-                format: "html".into(),
-                pages: vec![RenderedPage {
-                    source: "guide/getting-started.md".into(),
-                    path: "guide/getting-started.html".into(),
-                    metadata: BTreeMap::from([("title".into(), json!("Getting started"))]),
-                    data: json!({"words": 2}),
-                }],
-            },
-            render_all_result: RenderTransformAllResult {
                 files: vec![OutputFile {
                     path: "sitemap.xml".into(),
                     output: b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n".to_vec(),
                 }],
                 diagnostics: vec![],
+                dependencies: vec![],
+            },
+            export_params: ExportParams {
+                name: "headings".into(),
+                value: json!([{"id": "getting-started", "level": 1}]),
             },
             cancel: CancelParams { id: 42 },
             log: LogParams {

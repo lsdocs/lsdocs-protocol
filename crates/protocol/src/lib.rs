@@ -12,9 +12,10 @@
 //!    [`Capabilities`].
 //! 2. Host -> plugin: [`notification::Initialized`].
 //! 3. Phase requests, as the plugin's capabilities allow:
-//!    [`request::Parse`], [`request::ParseTransformEach`], then once
-//!    [`request::ParseTransformAll`], [`request::RenderTransformEach`],
-//!    [`request::Render`], then once [`request::RenderTransformAll`].
+//!    [`request::Parse`], then [`request::HookDocument`] and
+//!    [`request::HookProject`] in the order of the hook graph (with
+//!    [`request::Export`] handing over exported values), then
+//!    [`request::Render`].
 //! 4. Host -> plugin: [`request::Shutdown`], then [`notification::Exit`].
 //!
 //! Plugins may send [`notification::Log`], [`notification::Progress`] and
@@ -36,7 +37,7 @@ use lsdocs_doctree::{Document, Metadata, Span, Value};
 /// Protocol version spoken by this crate: `MAJOR.MINOR`, with `-rc.N` for
 /// a release candidate. See [`compatible`] and "Versions" in
 /// `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "1.0-rc.1";
+pub const PROTOCOL_VERSION: &str = "1.0-rc.2";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk: the same
 /// major version, and, if either is a release candidate, the very same
@@ -93,18 +94,15 @@ pub mod request {
         Shutdown = "shutdown", () => ();
         /// Host -> plugin. Parses one source file into a document.
         Parse = "parse", ParseParams => ParseResult;
-        /// Host -> plugin. First transform pass: gathers data from one
-        /// document, e.g. its headings for a project-wide index.
-        ParseTransformEach = "parse/transform/each", ParseTransformEachParams => ParseTransformEachResult;
-        /// Host -> plugin. Sent once between the two transform passes, to a
-        /// plugin that collects: everything collected from all documents.
-        /// The `render/transform/each` requests that follow omit it. The plugin
-        /// may answer with documents it generates from that data (an index
-        /// page, say), which join the project.
-        ParseTransformAll = "parse/transform/all", ParseTransformAllParams => ParseTransformAllResult;
-        /// Host -> plugin. Second transform pass: rewrites one document, with
-        /// the data collected from all documents.
-        RenderTransformEach = "render/transform/each", RenderTransformEachParams => RenderTransformEachResult;
+        /// Host -> plugin. Runs a document-scope hook the plugin declared
+        /// in [`Capabilities::hooks`] on one document.
+        HookDocument = "hook/document", HookDocumentParams => HookDocumentResult;
+        /// Host -> plugin. Runs a project-scope hook the plugin declared in
+        /// [`Capabilities::hooks`], once per build.
+        HookProject = "hook/project", HookProjectParams => HookProjectResult;
+        /// Host -> plugin. Hands a plugin the value another plugin's
+        /// project-scope hook exported under `name`.
+        Export = "export", ExportParams => ();
         /// Host -> plugin. Renders one document to an output format.
         Render = "render", RenderParams => RenderResult;
         /// Plugin -> host. Parses a piece of text with the parser that
@@ -112,11 +110,6 @@ pub mod request {
         /// Markdown, while the plugin works on a request. The result is not
         /// normalized.
         HostParse = "host/parse", HostParseParams => ParseResult;
-        /// Host -> plugin. Sent once after every document is rendered, to
-        /// every plugin that asks for it ([`RenderCapability::all`]), the
-        /// renderer first, then the others in config order: returns
-        /// output files that cover every page, such as a sitemap.
-        RenderTransformAll = "render/transform/all", RenderTransformAllParams => RenderTransformAllResult;
     }
 }
 
@@ -272,9 +265,6 @@ pub struct Capabilities {
     /// Present if the plugin handles [`request::Parse`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parse: Option<ParseCapability>,
-    /// Present if the plugin handles the transform requests.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transform: Option<TransformCapability>,
     /// Present if the plugin handles [`request::Render`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render: Option<RenderCapability>,
@@ -290,11 +280,14 @@ pub struct Capabilities {
     /// cache.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<String>,
-    /// Directives and roles the plugin handles. The host passes every
-    /// plugin's syntax to parsers ([`ParseParams::syntax`]), which turn it
-    /// into `custom` nodes for the plugin to transform.
-    #[serde(default, skip_serializing_if = "Syntax::is_empty")]
-    pub syntax: Syntax,
+    /// Hooks the plugin runs in the build graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hooks: Vec<HookDecl>,
+    /// Node kinds, directives and roles the plugin defines. The host
+    /// passes the resolved directives and roles to parsers
+    /// ([`ParseParams::syntax`]), which turn them into `custom` nodes.
+    #[serde(default, skip_serializing_if = "Defines::is_empty")]
+    pub defines: Defines,
 }
 
 /// Syntax extensions: directives and roles that plugins give meaning to.
@@ -319,21 +312,6 @@ impl Syntax {
     /// Whether there are neither directives nor roles.
     pub fn is_empty(&self) -> bool {
         self.directives.is_empty() && self.roles.is_empty()
-    }
-
-    /// Adds `other`'s directives and roles, keeping the first declaration
-    /// of a name.
-    pub fn merge(&mut self, other: &Syntax) {
-        for d in &other.directives {
-            if !self.directives.iter().any(|x| x.name == d.name) {
-                self.directives.push(d.clone());
-            }
-        }
-        for r in &other.roles {
-            if !self.roles.iter().any(|x| x.name == r.name) {
-                self.roles.push(r.clone());
-            }
-        }
     }
 
     /// The directive called `name`, if declared.
@@ -467,6 +445,164 @@ fn is_zero(value: &u32) -> bool {
     *value == 0
 }
 
+/// An empty JSON object, `{}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Empty {}
+
+/// A piece of build data a hook reads or writes. Encoded as a one-key map,
+/// e.g. `{"node": "section"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Data {
+    /// Nodes of a kind (e.g. `"heading"` or `"custom:mermaid"`).
+    Node(String),
+    /// A document metadata key.
+    Metadata(String),
+    /// A named export of a project-scope hook.
+    Export(String),
+    /// The set of documents itself.
+    Documents(Empty),
+    /// Anything.
+    Any(Empty),
+}
+
+impl Data {
+    /// Whether `name` is a valid export name: non-empty, ASCII letters,
+    /// digits, `-`, `_` and `.`.
+    pub fn is_valid_export_name(name: &str) -> bool {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    }
+}
+
+/// What a hook is run on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// Once per document.
+    Document,
+    /// Once per project.
+    Project,
+}
+
+/// The phase of the build a hook runs in; stages run in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    /// Shapes the document tree.
+    Structure,
+    /// Resolves references and collects project data.
+    Resolve,
+    /// Adds to the resolved documents.
+    Decorate,
+    /// Puts together what rendering needs.
+    Assemble,
+}
+
+/// A hook a plugin runs in the build graph.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct HookDecl {
+    /// The hook's id, unique within the plugin.
+    pub id: String,
+    /// What the hook is run on.
+    pub scope: Scope,
+    /// The phase it runs in.
+    pub stage: Stage,
+    /// What it reads; omitted means anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<Vec<Data>>,
+    /// What it writes; omitted means anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writes: Option<Vec<Data>>,
+    /// Hooks that must run after this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<String>,
+    /// Hooks that must run before this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
+}
+
+impl HookDecl {
+    /// What the hook reads; `[any]` if it did not say.
+    pub fn reads(&self) -> Vec<Data> {
+        self.reads
+            .clone()
+            .unwrap_or_else(|| vec![Data::Any(Empty {})])
+    }
+
+    /// What the hook writes; `[any]` if it did not say.
+    pub fn writes(&self) -> Vec<Data> {
+        self.writes
+            .clone()
+            .unwrap_or_else(|| vec![Data::Any(Empty {})])
+    }
+
+    /// The node kinds the hook reads.
+    pub fn node_filter(&self) -> Vec<&str> {
+        self.reads
+            .iter()
+            .flatten()
+            .filter_map(|d| match d {
+                Data::Node(kind) => Some(kind.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A node kind a plugin defines.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct NodeDefinition {
+    /// The kind, e.g. `"custom:admonition"`.
+    pub name: String,
+    /// Whether this replaces another plugin's definition of the same name.
+    #[serde(rename = "override", default, skip_serializing_if = "is_false")]
+    pub is_override: bool,
+}
+
+/// A syntax declaration with the flag that it overrides another plugin's.
+/// On the wire the flag sits beside the declaration's own fields.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Definition<T> {
+    /// The declaration.
+    #[serde(flatten)]
+    pub syntax: T,
+    /// Whether this replaces another plugin's definition of the same name.
+    #[serde(rename = "override", default, skip_serializing_if = "is_false")]
+    pub is_override: bool,
+}
+
+/// What a plugin defines.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Defines {
+    /// Node kinds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<NodeDefinition>,
+    /// Block-level directives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub directives: Vec<Definition<DirectiveSyntax>>,
+    /// Inline roles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<Definition<RoleSyntax>>,
+}
+
+impl Defines {
+    /// Whether nothing is defined.
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty() && self.directives.is_empty() && self.roles.is_empty()
+    }
+}
+
 /// Parsing capability.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -475,32 +611,12 @@ pub struct ParseCapability {
     pub extensions: Vec<String>,
 }
 
-/// Transform capability.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct TransformCapability {
-    /// Node kinds the transformer looks at (see `Node::kind` in the doctree
-    /// crate, e.g. `"heading"` or `"custom:mermaid"`). Empty means the whole
-    /// document.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub nodes: Vec<String>,
-    /// Whether the plugin handles [`request::ParseTransformEach`]. If false,
-    /// only [`request::RenderTransformEach`] is sent.
-    #[serde(default)]
-    pub each: bool,
-}
-
 /// Rendering capability.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RenderCapability {
     /// Output formats produced, e.g. `["html"]`.
     pub formats: Vec<String>,
-    /// Whether the plugin handles [`request::RenderTransformAll`]. With no
-    /// `formats`, the plugin is not a renderer and only takes part in that
-    /// request.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub all: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -520,7 +636,7 @@ pub struct ParseParams {
     pub source: String,
     /// The file's text.
     pub text: String,
-    /// The directives and roles plugins declared ([`Capabilities::syntax`]),
+    /// The directives and roles plugins declared ([`Capabilities::defines`]),
     /// for parsers that support syntax extensions. Sent for fragments too.
     #[serde(default, skip_serializing_if = "Syntax::is_empty")]
     pub syntax: Syntax,
@@ -621,102 +737,6 @@ pub struct ParseResult {
     pub dependencies: Vec<String>,
 }
 
-/// Parameters of [`request::ParseTransformEach`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ParseTransformEachParams {
-    /// The document to collect from.
-    pub document: Document,
-}
-
-/// Result of [`request::ParseTransformEach`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ParseTransformEachResult {
-    /// Data gathered from the document, in any shape the plugin likes.
-    #[serde(default)]
-    pub data: Value,
-    /// Problems found.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub diagnostics: Vec<Diagnostic>,
-    /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the project directory
-    /// (`project.root`), with `/` separators. A cached result is only reused
-    /// while they are unchanged (a file that did not exist must still not
-    /// exist), and `lsdocs serve` rebuilds when they change. List files
-    /// looked for but missing too.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dependencies: Vec<String>,
-}
-
-/// Parameters of [`request::ParseTransformAll`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ParseTransformAllParams {
-    /// What this plugin collected from every document: a map from each
-    /// document's `source` to its collected `data`.
-    #[serde(default)]
-    pub collected: Value,
-}
-
-/// Result of [`request::ParseTransformAll`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ParseTransformAllResult {
-    /// Documents the plugin generates, with no source file: each one's
-    /// `source` is a path no source file has (it names the output, as a
-    /// source path would). The host normalizes them, and they go through
-    /// this plugin's apply pass, the transformers after it and rendering
-    /// like any other document.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub documents: Vec<Document>,
-    /// Problems found.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub diagnostics: Vec<Diagnostic>,
-    /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the project directory
-    /// (`project.root`), with `/` separators. A cached result is only reused
-    /// while they are unchanged (a file that did not exist must still not
-    /// exist), and `lsdocs serve` rebuilds when they change. List files
-    /// looked for but missing too.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dependencies: Vec<String>,
-}
-
-/// Parameters of [`request::RenderTransformEach`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RenderTransformEachParams {
-    /// The document to transform.
-    pub document: Document,
-    /// What this plugin collected from every document: a map from each
-    /// document's `source` to its collected `data`. Null if the plugin does
-    /// not collect. Over the wire the host leaves it null and sends it once
-    /// beforehand with [`request::ParseTransformAll`]; the plugin SDK fills
-    /// it back in, so handlers always see it here.
-    #[serde(default)]
-    pub collected: Value,
-}
-
-/// Result of [`request::RenderTransformEach`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RenderTransformEachResult {
-    /// The transformed document.
-    pub document: Document,
-    /// Problems found.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub diagnostics: Vec<Diagnostic>,
-    /// Files the result depends on besides the request, such as included
-    /// files: absolute paths, or paths relative to the project directory
-    /// (`project.root`), with `/` separators. A cached result is only reused
-    /// while they are unchanged (a file that did not exist must still not
-    /// exist), and `lsdocs serve` rebuilds when they change. List files
-    /// looked for but missing too.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dependencies: Vec<String>,
-}
-
 /// Parameters of [`request::Render`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -740,24 +760,13 @@ pub struct RenderResult {
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
-    /// Data about the page, in any shape the plugin likes, handed back to
-    /// it in [`RenderedPage::data`] at [`request::RenderTransformAll`]
-    /// (a search index's entry for the page, say). Cached with the
+    /// Data about the page, in any shape the plugin likes, carried in
+    /// [`RenderedPage::data`] in the `pages` export that `assemble` hooks
+    /// read (a search index's entry for the page, say). Cached with the
     /// result, so a page that is not rendered again keeps it. Omitted
     /// when null.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub data: Value,
-}
-
-/// Parameters of [`request::RenderTransformAll`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RenderTransformAllParams {
-    /// Output format the pages were rendered to.
-    pub format: String,
-    /// Every page rendered, sorted by source path.
-    #[serde(default)]
-    pub pages: Vec<RenderedPage>,
 }
 
 /// A page written by the render phase.
@@ -769,7 +778,7 @@ pub struct RenderedPage {
     /// Where the page was written, relative to the output directory, with
     /// `/` separators, e.g. `guide/intro.html`.
     pub path: String,
-    /// The document's metadata after the transform phase.
+    /// The document's metadata after the hooks ran.
     #[serde(default, skip_serializing_if = "Metadata::is_empty")]
     pub metadata: Metadata,
     /// The `data` of the page's [`RenderResult`]. Omitted when null.
@@ -777,16 +786,74 @@ pub struct RenderedPage {
     pub data: Value,
 }
 
-/// Result of [`request::RenderTransformAll`].
+/// Parameters of [`request::HookDocument`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct RenderTransformAllResult {
-    /// Extra files to write.
+pub struct HookDocumentParams {
+    /// The id of the hook to run, as declared in [`Capabilities::hooks`].
+    pub hook: String,
+    /// The document to run it on.
+    pub document: Document,
+}
+
+/// Result of [`request::HookDocument`]. Every field is optional.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct HookDocumentResult {
+    /// The document, if the hook changed its tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<Document>,
+    /// Metadata to merge into the document's; a `null` value removes the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Metadata>,
+    /// Values to export by name.
+    #[serde(default, skip_serializing_if = "Metadata::is_empty")]
+    pub exports: Metadata,
+    /// Problems found.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<Diagnostic>,
+    /// Files the result depends on, as in [`ParseResult::dependencies`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<String>,
+}
+
+/// Parameters of [`request::HookProject`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct HookProjectParams {
+    /// The id of the hook to run, as declared in [`Capabilities::hooks`].
+    pub hook: String,
+}
+
+/// Result of [`request::HookProject`]. Every field is optional.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct HookProjectResult {
+    /// Values to export by name.
+    #[serde(default, skip_serializing_if = "Metadata::is_empty")]
+    pub exports: Metadata,
+    /// Documents the hook generates, which join the project.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub documents: Vec<Document>,
+    /// Files for the host to write.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<OutputFile>,
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
+    /// Files the result depends on, as in [`ParseResult::dependencies`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<String>,
+}
+
+/// Parameters of [`request::Export`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ExportParams {
+    /// The export's name.
+    pub name: String,
+    /// The exported value.
+    pub value: Value,
 }
 
 /// A file for the host to write.
@@ -1031,35 +1098,76 @@ mod tests {
             }
             .into(),
         );
-        round_trip(&RenderTransformEachParams {
+        round_trip(&HookDocumentParams {
+            hook: "toc/apply".into(),
             document,
-            collected: serde_json::json!({"index.md": ["Hello"]}),
         });
     }
 
     #[test]
-    fn method_names() {
-        assert_eq!(request::ParseTransformEach::METHOD, "parse/transform/each");
-        assert_eq!(request::ParseTransformAll::METHOD, "parse/transform/all");
+    fn hook_methods() {
+        assert_eq!(<request::HookDocument as Request>::METHOD, "hook/document");
+        assert_eq!(<request::HookProject as Request>::METHOD, "hook/project");
+        assert_eq!(<request::Export as Request>::METHOD, "export");
+    }
+
+    #[test]
+    fn empty_hook_document_result_is_an_empty_map() {
         assert_eq!(
-            request::RenderTransformEach::METHOD,
-            "render/transform/each"
+            serde_json::to_value(HookDocumentResult::default()).unwrap(),
+            serde_json::json!({})
         );
-        assert_eq!(request::RenderTransformAll::METHOD, "render/transform/all");
+    }
+
+    #[test]
+    fn version_is_rc2() {
+        assert_eq!(PROTOCOL_VERSION, "1.0-rc.2");
+    }
+
+    #[test]
+    fn capabilities_serialization() {
+        assert_eq!(
+            serde_json::to_value(Capabilities::default()).unwrap(),
+            serde_json::json!({})
+        );
+        let capabilities = Capabilities {
+            hooks: vec![HookDecl {
+                id: "toc".into(),
+                scope: Scope::Document,
+                stage: Stage::Decorate,
+                reads: Some(vec![Data::Node("heading".into())]),
+                writes: None,
+                before: vec![],
+                after: vec!["x".into()],
+            }],
+            defines: Defines {
+                nodes: vec![NodeDefinition {
+                    name: "custom:box".into(),
+                    is_override: false,
+                }],
+                directives: vec![Definition {
+                    syntax: DirectiveSyntax::default(),
+                    is_override: true,
+                }],
+                roles: vec![Definition {
+                    syntax: RoleSyntax {
+                        name: "py:*".into(),
+                    },
+                    is_override: false,
+                }],
+            },
+            ..Capabilities::default()
+        };
+        let json = serde_json::to_value(&capabilities).unwrap();
+        assert_eq!(json["defines"]["directives"][0]["override"], true);
+        let back: Capabilities = serde_json::from_value(json).unwrap();
+        assert_eq!(back, capabilities);
+    }
+
+    #[test]
+    fn method_names() {
         assert_eq!(request::HostParse::METHOD, "host/parse");
         assert_eq!(notification::Cancel::METHOD, "$/cancel");
-        let each = serde_json::to_value(TransformCapability {
-            each: true,
-            ..TransformCapability::default()
-        })
-        .unwrap();
-        assert_eq!(each["each"], true);
-        let all = serde_json::to_value(RenderCapability {
-            all: true,
-            ..RenderCapability::default()
-        })
-        .unwrap();
-        assert_eq!(all["all"], true);
     }
 
     #[test]
@@ -1088,5 +1196,109 @@ mod tests {
             serde_json::to_value(inline).unwrap(),
             serde_json::json!({"context": "inline"})
         );
+    }
+
+    #[test]
+    fn data_items_are_one_key_maps() {
+        let items = vec![
+            Data::Node("section".into()),
+            Data::Metadata("toc".into()),
+            Data::Export("py-objects".into()),
+            Data::Documents(Empty {}),
+            Data::Any(Empty {}),
+        ];
+        assert_eq!(
+            serde_json::to_value(&items).unwrap(),
+            serde_json::json!([
+                {"node": "section"}, {"metadata": "toc"}, {"export": "py-objects"},
+                {"documents": {}}, {"any": {}}
+            ])
+        );
+    }
+
+    #[test]
+    fn hook_decl_defaults_to_any() {
+        let h: HookDecl = serde_json::from_value(serde_json::json!(
+            {"id": "x", "scope": "document", "stage": "resolve"}))
+        .unwrap();
+        assert_eq!(h.reads(), vec![Data::Any(Empty {})]);
+        assert_eq!(h.writes(), vec![Data::Any(Empty {})]);
+        assert!(h.node_filter().is_empty());
+    }
+
+    #[test]
+    fn node_filter_lists_node_reads() {
+        let h = HookDecl {
+            id: "x".into(),
+            scope: Scope::Document,
+            stage: Stage::Structure,
+            reads: Some(vec![
+                Data::Node("heading".into()),
+                Data::Metadata("m".into()),
+            ]),
+            writes: None,
+            before: vec![],
+            after: vec![],
+        };
+        assert_eq!(h.node_filter(), vec!["heading"]);
+    }
+
+    #[test]
+    fn unknown_scope_is_a_decode_error() {
+        let r: Result<HookDecl, _> = serde_json::from_value(serde_json::json!(
+            {"id": "x", "scope": "workspace", "stage": "resolve"}));
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn stages_are_ordered() {
+        assert!(
+            Stage::Structure < Stage::Resolve
+                && Stage::Resolve < Stage::Decorate
+                && Stage::Decorate < Stage::Assemble
+        );
+    }
+
+    #[test]
+    fn override_is_spelled_override_on_the_wire() {
+        let d = NodeDefinition {
+            name: "custom:admonition".into(),
+            is_override: true,
+        };
+        assert_eq!(
+            serde_json::to_value(&d).unwrap(),
+            serde_json::json!({"name": "custom:admonition", "override": true})
+        );
+    }
+
+    #[test]
+    fn definition_override_is_flattened() {
+        let mut d = Definition {
+            syntax: RoleSyntax {
+                name: "py:*".into(),
+            },
+            is_override: true,
+        };
+        assert_eq!(
+            serde_json::to_value(&d).unwrap(),
+            serde_json::json!({"name": "py:*", "override": true})
+        );
+        d.is_override = false;
+        assert_eq!(
+            serde_json::to_value(&d).unwrap(),
+            serde_json::json!({"name": "py:*"})
+        );
+        let back: Definition<RoleSyntax> =
+            serde_json::from_value(serde_json::json!({"name": "py:*", "override": true})).unwrap();
+        assert!(back.is_override);
+    }
+
+    #[test]
+    fn export_names() {
+        assert!(Data::is_valid_export_name("toc.collected"));
+        assert!(Data::is_valid_export_name("py-objects_2"));
+        assert!(!Data::is_valid_export_name(""));
+        assert!(!Data::is_valid_export_name("a b"));
+        assert!(!Data::is_valid_export_name("caf\u{e9}"));
     }
 }
