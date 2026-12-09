@@ -335,6 +335,41 @@
                 "value": "Back up first."
               }
             ]
+          },
+          {
+            "type": "directive",
+            "name": "versionadded",
+            "argument": "2.0",
+            "options": {
+              "class": "new"
+            },
+            "content": "The `--fast` flag.",
+            "children": [
+              {
+                "type": "paragraph",
+                "children": [
+                  {
+                    "type": "text",
+                    "value": "The "
+                  },
+                  {
+                    "type": "role",
+                    "name": "option",
+                    "text": "--fast",
+                    "children": [
+                      {
+                        "type": "text",
+                        "value": "--fast"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "value": " flag."
+                  }
+                ]
+              }
+            ]
           }
         ]
       }

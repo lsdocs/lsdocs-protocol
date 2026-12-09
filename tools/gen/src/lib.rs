@@ -272,6 +272,8 @@ mod tests {
             "caption",
             "anchor",
             "custom:admonition",
+            "directive:versionadded",
+            "role:option",
         ]
         .into_iter()
         .map(String::from)

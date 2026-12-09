@@ -1,5 +1,5 @@
 {
-  "protocol_version": "1.0-rc.2",
+  "protocol_version": "1.0-rc.3",
   "host": {
     "name": "lsdocs",
     "version": "0.1.0"

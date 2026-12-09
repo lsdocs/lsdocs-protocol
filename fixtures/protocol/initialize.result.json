@@ -1,5 +1,5 @@
 {
-  "protocol_version": "1.0-rc.2",
+  "protocol_version": "1.0-rc.3",
   "plugin": {
     "name": "transform-toc",
     "version": "0.1.0"
@@ -9,11 +9,37 @@
       "extensions": [
         "md",
         "markdown"
-      ]
+      ],
+      "builtins": {
+        "directives": [
+          {
+            "name": "eval-rst",
+            "content": "text"
+          }
+        ]
+      }
     },
     "render": {
       "formats": [
         "html"
+      ],
+      "reads": [
+        {
+          "collection": {
+            "name": "html-assets",
+            "shape": {
+              "record": {
+                "kind": {
+                  "enum": [
+                    "css",
+                    "js"
+                  ]
+                },
+                "path": "output-path"
+              }
+            }
+          }
+        }
       ]
     },
     "max_concurrency": 1,
@@ -29,6 +55,9 @@
           },
           {
             "node": "heading"
+          },
+          {
+            "directive": "contents"
           }
         ],
         "writes": [
@@ -41,6 +70,7 @@
         "id": "index",
         "scope": "project",
         "stage": "structure",
+        "reads": [],
         "writes": [
           {
             "documents": {}

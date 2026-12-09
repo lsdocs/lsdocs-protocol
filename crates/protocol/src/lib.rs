@@ -32,12 +32,15 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 pub use lsdocs_doctree as doctree;
+
+pub mod shape;
 use lsdocs_doctree::{Document, Metadata, Span, Value};
+pub use shape::{CompoundShape, Field, NamedShape, Shape};
 
 /// Protocol version spoken by this crate: `MAJOR.MINOR`, with `-rc.N` for
 /// a release candidate. See [`compatible`] and "Versions" in
 /// `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "1.0-rc.2";
+pub const PROTOCOL_VERSION: &str = "1.0-rc.3";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk: the same
 /// major version, and, if either is a release candidate, the very same
@@ -456,26 +459,74 @@ pub struct Empty {}
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Data {
-    /// Nodes of a kind (e.g. `"heading"` or `"custom:mermaid"`).
+    /// Nodes of a kind (e.g. `"heading"` or `"custom:mermaid"`); `"*"`
+    /// for every known document-tree node, directives and roles
+    /// included.
     Node(String),
+    /// Directive nodes of a name, e.g. `"note"`.
+    Directive(String),
+    /// Role nodes of a name, e.g. `"py:func"`, or every role of a domain,
+    /// e.g. `"py:*"`.
+    Role(String),
     /// A document metadata key.
     Metadata(String),
-    /// A named export of a project-scope hook.
-    Export(String),
+    /// A collection, with the shape the hook reads or writes.
+    Collection(CollectionItem),
     /// The set of documents itself.
     Documents(Empty),
-    /// Anything.
-    Any(Empty),
+}
+
+/// A collection a hook reads or writes: `{"name": ..., "shape": ...}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CollectionItem {
+    /// The collection's name, global to the project.
+    pub name: String,
+    /// For a reader, what it requires of each entry; for a writer, what
+    /// it provides.
+    pub shape: Shape,
 }
 
 impl Data {
-    /// Whether `name` is a valid export name: non-empty, ASCII letters,
-    /// digits, `-`, `_` and `.`.
-    pub fn is_valid_export_name(name: &str) -> bool {
+    /// Whether `name` is a valid collection name: non-empty, ASCII
+    /// letters, digits, `-`, `_` and `.`.
+    pub fn is_valid_collection_name(name: &str) -> bool {
         !name.is_empty()
             && name
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    }
+
+    /// The node kinds this item selects, as a pattern for
+    /// [`kind_matches`]: a node item's kind, `"directive:<name>"` or
+    /// `"role:<name>"`; `None` for other items.
+    pub fn kind_pattern(&self) -> Option<String> {
+        match self {
+            Data::Node(kind) => Some(kind.clone()),
+            Data::Directive(name) => Some(format!("directive:{name}")),
+            Data::Role(name) => Some(format!("role:{name}")),
+            _ => None,
+        }
+    }
+}
+
+/// Whether a node kind (see `Node::kind`) matches a pattern: `"*"`
+/// matches every kind, `"role:<domain>:*"` every role of that domain, and
+/// anything else only itself.
+pub fn kind_matches(pattern: &str, kind: &str) -> bool {
+    if pattern == "*" || pattern == kind {
+        return true;
+    }
+    match pattern
+        .strip_prefix("role:")
+        .and_then(|p| p.strip_suffix(":*"))
+    {
+        Some(domain) if !domain.is_empty() => kind
+            .strip_prefix("role:")
+            .and_then(|k| k.strip_prefix(domain))
+            .and_then(|k| k.strip_prefix(':'))
+            .is_some_and(|role| !role.is_empty()),
+        _ => false,
     }
 }
 
@@ -515,12 +566,10 @@ pub struct HookDecl {
     pub scope: Scope,
     /// The phase it runs in.
     pub stage: Stage,
-    /// What it reads; omitted means anything.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reads: Option<Vec<Data>>,
-    /// What it writes; omitted means anything.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub writes: Option<Vec<Data>>,
+    /// What it reads.
+    pub reads: Vec<Data>,
+    /// What it writes.
+    pub writes: Vec<Data>,
     /// Hooks that must run after this one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub before: Vec<String>,
@@ -530,29 +579,13 @@ pub struct HookDecl {
 }
 
 impl HookDecl {
-    /// What the hook reads; `[any]` if it did not say.
-    pub fn reads(&self) -> Vec<Data> {
-        self.reads
-            .clone()
-            .unwrap_or_else(|| vec![Data::Any(Empty {})])
-    }
-
-    /// What the hook writes; `[any]` if it did not say.
-    pub fn writes(&self) -> Vec<Data> {
-        self.writes
-            .clone()
-            .unwrap_or_else(|| vec![Data::Any(Empty {})])
-    }
-
-    /// The node kinds the hook reads.
-    pub fn node_filter(&self) -> Vec<&str> {
+    /// The node kind patterns the hook reads (see [`kind_matches`]),
+    /// except `"*"`, which does not narrow the documents it is run on.
+    pub fn node_filter(&self) -> Vec<String> {
         self.reads
             .iter()
-            .flatten()
-            .filter_map(|d| match d {
-                Data::Node(kind) => Some(kind.as_str()),
-                _ => None,
-            })
+            .filter_map(Data::kind_pattern)
+            .filter(|p| p != "*")
             .collect()
     }
 }
@@ -609,6 +642,29 @@ impl Defines {
 pub struct ParseCapability {
     /// File extensions handled, without the dot, e.g. `["md", "markdown"]`.
     pub extensions: Vec<String>,
+    /// The directives and roles the parser's format builds in. They are
+    /// the base that plugin definitions apply over.
+    #[serde(default, skip_serializing_if = "Builtins::is_empty")]
+    pub builtins: Builtins,
+}
+
+/// The directives and roles a parser's format builds in.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Builtins {
+    /// Built-in directives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub directives: Vec<DirectiveSyntax>,
+    /// Built-in roles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<RoleSyntax>,
+}
+
+impl Builtins {
+    /// Whether nothing is built in.
+    pub fn is_empty(&self) -> bool {
+        self.directives.is_empty() && self.roles.is_empty()
+    }
 }
 
 /// Rendering capability.
@@ -617,6 +673,14 @@ pub struct ParseCapability {
 pub struct RenderCapability {
     /// Output formats produced, e.g. `["html"]`.
     pub formats: Vec<String>,
+    /// Collections the renderer reads, complete before it renders
+    /// (collection items only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<Data>,
+    /// Collections the renderer writes entries to (collection items
+    /// only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub writes: Vec<Data>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -1120,11 +1184,6 @@ mod tests {
     }
 
     #[test]
-    fn version_is_rc2() {
-        assert_eq!(PROTOCOL_VERSION, "1.0-rc.2");
-    }
-
-    #[test]
     fn capabilities_serialization() {
         assert_eq!(
             serde_json::to_value(Capabilities::default()).unwrap(),
@@ -1135,8 +1194,8 @@ mod tests {
                 id: "toc".into(),
                 scope: Scope::Document,
                 stage: Stage::Decorate,
-                reads: Some(vec![Data::Node("heading".into())]),
-                writes: None,
+                reads: vec![Data::Node("heading".into())],
+                writes: vec![],
                 before: vec![],
                 after: vec!["x".into()],
             }],
@@ -1202,28 +1261,42 @@ mod tests {
     fn data_items_are_one_key_maps() {
         let items = vec![
             Data::Node("section".into()),
+            Data::Directive("note".into()),
+            Data::Role("py:*".into()),
             Data::Metadata("toc".into()),
-            Data::Export("py-objects".into()),
+            Data::Collection(CollectionItem {
+                name: "html-assets".into(),
+                shape: NamedShape::String.into(),
+            }),
             Data::Documents(Empty {}),
-            Data::Any(Empty {}),
         ];
+        let json = serde_json::to_value(&items).unwrap();
         assert_eq!(
-            serde_json::to_value(&items).unwrap(),
+            json,
             serde_json::json!([
-                {"node": "section"}, {"metadata": "toc"}, {"export": "py-objects"},
-                {"documents": {}}, {"any": {}}
+                {"node": "section"}, {"directive": "note"}, {"role": "py:*"},
+                {"metadata": "toc"},
+                {"collection": {"name": "html-assets", "shape": "string"}},
+                {"documents": {}}
             ])
         );
+        assert_eq!(serde_json::from_value::<Vec<Data>>(json).unwrap(), items);
+        assert!(serde_json::from_value::<Data>(serde_json::json!({"any": {}})).is_err());
+        assert!(serde_json::from_value::<Data>(serde_json::json!({"export": "x"})).is_err());
     }
 
     #[test]
-    fn hook_decl_defaults_to_any() {
+    fn hook_decl_requires_reads_and_writes() {
+        let r: Result<HookDecl, _> = serde_json::from_value(serde_json::json!(
+            {"id": "x", "scope": "document", "stage": "resolve"}));
+        assert!(r.is_err());
         let h: HookDecl = serde_json::from_value(serde_json::json!(
-            {"id": "x", "scope": "document", "stage": "resolve"}))
+            {"id": "x", "scope": "document", "stage": "resolve", "reads": [], "writes": []}))
         .unwrap();
-        assert_eq!(h.reads(), vec![Data::Any(Empty {})]);
-        assert_eq!(h.writes(), vec![Data::Any(Empty {})]);
-        assert!(h.node_filter().is_empty());
+        assert!(h.reads.is_empty() && h.writes.is_empty());
+        let json = serde_json::to_value(&h).unwrap();
+        assert_eq!(json["reads"], serde_json::json!([]));
+        assert_eq!(json["writes"], serde_json::json!([]));
     }
 
     #[test]
@@ -1232,15 +1305,67 @@ mod tests {
             id: "x".into(),
             scope: Scope::Document,
             stage: Stage::Structure,
-            reads: Some(vec![
+            reads: vec![
                 Data::Node("heading".into()),
+                Data::Directive("note".into()),
+                Data::Role("py:*".into()),
                 Data::Metadata("m".into()),
-            ]),
-            writes: None,
+                Data::Node("*".into()),
+            ],
+            writes: vec![],
             before: vec![],
             after: vec![],
         };
-        assert_eq!(h.node_filter(), vec!["heading"]);
+        assert_eq!(
+            h.node_filter(),
+            vec!["heading", "directive:note", "role:py:*"]
+        );
+    }
+
+    #[test]
+    fn kind_patterns_match() {
+        assert_eq!(Data::Node("*".into()).kind_pattern().as_deref(), Some("*"));
+        assert_eq!(
+            Data::Role("py:func".into()).kind_pattern().as_deref(),
+            Some("role:py:func")
+        );
+        assert_eq!(Data::Metadata("x".into()).kind_pattern(), None);
+        assert!(kind_matches("*", "heading"));
+        assert!(kind_matches("*", "role:py:func"));
+        assert!(kind_matches("role:py:*", "role:py:func"));
+        assert!(!kind_matches("role:py:*", "role:pyx:f"));
+        assert!(!kind_matches("role:py:*", "role:py:"));
+        assert!(kind_matches("directive:note", "directive:note"));
+        assert!(!kind_matches("directive:note", "directive:notes"));
+        assert!(!kind_matches("heading", "section"));
+    }
+
+    #[test]
+    fn version_is_rc3() {
+        assert_eq!(PROTOCOL_VERSION, "1.0-rc.3");
+    }
+
+    #[test]
+    fn parsers_declare_builtins_and_renderers_collections() {
+        let parse = ParseCapability {
+            extensions: vec!["rst".into()],
+            builtins: Builtins::default(),
+        };
+        assert_eq!(
+            serde_json::to_value(&parse).unwrap(),
+            serde_json::json!({"extensions": ["rst"]})
+        );
+        let parse: ParseCapability = serde_json::from_value(serde_json::json!({
+            "extensions": ["rst"],
+            "builtins": {"directives": [{"name": "note", "content": "blocks"}],
+                         "roles": [{"name": "kbd"}]}
+        }))
+        .unwrap();
+        assert_eq!(parse.builtins.directives[0].name, "note");
+        assert_eq!(parse.builtins.roles[0].name, "kbd");
+        let render: RenderCapability =
+            serde_json::from_value(serde_json::json!({"formats": ["html"]})).unwrap();
+        assert!(render.reads.is_empty() && render.writes.is_empty());
     }
 
     #[test]
@@ -1294,11 +1419,11 @@ mod tests {
     }
 
     #[test]
-    fn export_names() {
-        assert!(Data::is_valid_export_name("toc.collected"));
-        assert!(Data::is_valid_export_name("py-objects_2"));
-        assert!(!Data::is_valid_export_name(""));
-        assert!(!Data::is_valid_export_name("a b"));
-        assert!(!Data::is_valid_export_name("caf\u{e9}"));
+    fn collection_names() {
+        assert!(Data::is_valid_collection_name("toc.collected"));
+        assert!(Data::is_valid_collection_name("py-objects_2"));
+        assert!(!Data::is_valid_collection_name(""));
+        assert!(!Data::is_valid_collection_name("a b"));
+        assert!(!Data::is_valid_collection_name("caf\u{e9}"));
     }
 }
