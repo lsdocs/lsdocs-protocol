@@ -475,7 +475,7 @@ shape is a string naming a type, or a one-key map:
 | `any` | `"any"` | Any value. The host checks nothing inside it. For data the user defines, such as a page's front matter (`{"map": "any"}`), not as a way around typing. |
 | list | `{"list": <shape>}` | |
 | map | `{"map": <shape>}` | String keys. |
-| record | `{"record": {"<field>": <shape>, ...}}` | Fields; `{"optional": <shape>}` marks one optional. A value may have fields its shape does not name. |
+| record | `{"record": {"<field>": <shape>, ...}}` | Fields; `{"optional": <shape>}` marks one optional, which a value may leave out or set to `nil`. A value may have fields its shape does not name. |
 | enum | `{"enum": ["css", "js"]}` | One of these strings. |
 | `file` | `"file"` | `{"stash": "<path>"}`, a file in the writer's stash, or `{"bytes": <bin>}`. The host digests it for the cache keys of the hooks that read it. |
 | `output-path` | `"output-path"` | A safe relative path in the output: `/`-separated, with no empty, `.` or `..` segment, no `\` and no `:`. |

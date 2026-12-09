@@ -234,7 +234,8 @@ fn nested<T>(
 /// Whether a value fits a shape.
 ///
 /// Record fields the shape does not name are allowed (a writer may give
-/// more than it declares; [`project`] drops them). `file` is a map
+/// more than it declares; [`project`] drops them), and an optional field
+/// may be `null`, as missing. `file` is a map
 /// `{"stash": <string>}` or `{"bytes": <bytes>}`; `output-path` passes
 /// [`is_safe_output_path`]; `source` is a string; `target` decodes as a
 /// link target; `inline` and `blocks` decode as lists of nodes.
@@ -325,8 +326,8 @@ fn check_at(value: &Value, shape: &Shape, path: &mut Vec<String>) -> Result<(), 
             Some(map) => {
                 for (name, field) in fields {
                     match map.get(name) {
+                        Some(Value::Null) | None if field.is_optional() => {}
                         Some(v) => nested(path, name, |path| check_at(v, field.shape(), path))?,
-                        None if field.is_optional() => {}
                         None => {
                             return nested(path, name, |path| {
                                 Err(Mismatch::new(path, "missing required field"))
@@ -574,6 +575,8 @@ mod tests {
             "path"
         );
         assert!(check(&json!({"path": "a", "kind": "js", "order": 1.5}), &shape).is_err());
+        assert!(check(&json!({"path": "a", "kind": "js", "order": null}), &shape).is_ok());
+        assert!(check(&json!({"path": null, "kind": "js"}), &shape).is_err());
         let file: Shape = NamedShape::File.into();
         assert!(check(&json!({"stash": "i/a.svg"}), &file).is_ok());
         assert!(check(&json!({"bytes": [0, 255]}), &file).is_ok());
