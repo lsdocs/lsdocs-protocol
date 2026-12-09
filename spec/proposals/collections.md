@@ -1,8 +1,7 @@
 # Proposal: collections, typed syntax nodes and definitions
 
-Status: draft, for protocol `1.0-rc.3`. Nothing here is specified or
-implemented yet; `spec/wire.md` stays authoritative until a part of this
-is accepted and moved there. This replaces an earlier draft framed
+Status: implemented in protocol `1.0-rc.3`; `spec/wire.md` is
+authoritative, and this proposal is kept for its reasoning. This replaces an earlier draft framed
 around ownership (never merged); the decisions from it that still hold
 are listed under [Kept](#kept).
 
@@ -106,7 +105,7 @@ write entries to and any hook may read. It is a data item:
 
 | Item | Wire | Example |
 |---|---|---|
-| Collection | `{"collection": "<name>", "shape": <shape>}` | `{"collection": "html-assets", "shape": {...}}` |
+| Collection | `{"collection": {"name": "<name>", "shape": <shape>}}` | `{"collection": {"name": "html-assets", "shape": {...}}}` |
 
 The `export` item is removed. Collection names follow today's export
 name rules (ASCII letters, digits, `-`, `_`, `.`; global to the
@@ -217,7 +216,7 @@ naming it.
 | Today | With collections |
 |---|---|
 | Exports (`PerDocument`, `Whole`) | Collections. A per-document export becomes entries from a document hook, each carrying `source`; a whole export, entries from a project hook. |
-| The `pages` export | A collection the host writes after render, `{source, path: output-path, metadata: {"map": "any"}, data?}` per page, read by `assemble` hooks. |
+| The `pages` export | A collection the host writes after render, `{source, path: output-path, metadata: {"map": "any"}}` per page, read by `assemble` hooks. |
 | A render result's `data` | Renderers write entries like hooks. The `render` capability gains `reads` and `writes` (collection items only); a render result carries `entries`. A search-index record per page is an entry. |
 | `assemble` files | The `files` collection, below. |
 
