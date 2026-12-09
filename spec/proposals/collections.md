@@ -352,8 +352,9 @@ known doctree node, that is every core kind, every defined custom kind,
 and `directive` and `role` nodes of any name. It is for hooks that
 expand their own placeholders into content of any kind, such as a
 parsed doc comment, which can hold other plugins' directives and roles.
-It covers no metadata key, collection or document set; a hook that also
-writes those names them. A hook writing `{"node": "*"}` is related to
+It covers no key of a document's `metadata` map (front matter and
+hook-written keys such as `toc`), no collection and not the document
+set; a hook that also writes those names them. A hook writing `{"node": "*"}` is related to
 every hook that reads or writes a node, so it runs one at a time with
 them in its stage: slow, never mis-ordered. Reading `{"node": "*"}` does
 not narrow which documents a hook is sent.
