@@ -130,7 +130,6 @@ project).
 - **Delivery.** As exports today: before a plugin's first hook (or
   render) that reads a collection runs, the host sends it once, with the
   request `collection` (`{name, entries}`), replacing `export`.
-- **`any`** covers no collection, as it covers no export today.
 - **Host collections.** The host writes `pages` and reads `files`
   (below). No hook writes `pages`, and `files` always counts as read.
 - **Renderers** read collections complete before render; a renderer
@@ -198,7 +197,7 @@ refine):
 | Type | Wire | Meaning, and what the host does with it |
 |---|---|---|
 | scalars | `"string"`, `"integer"`, `"float"`, `"boolean"` | |
-| `any` | `"any"` | Any value; not checked. |
+| `any` | `"any"` | Any value. The host checks nothing inside it. For data the user defines, such as a page's front matter (`{"map": "any"}`), not as a way around typing. |
 | list | `{"list": <shape>}` | |
 | map | `{"map": <shape>}` | String keys. |
 | record | `{"record": {"<field>": <shape>, ...}}` | Fields; `{"optional": <shape>}` marks one optional. |
@@ -218,7 +217,7 @@ naming it.
 | Today | With collections |
 |---|---|
 | Exports (`PerDocument`, `Whole`) | Collections. A per-document export becomes entries from a document hook, each carrying `source`; a whole export, entries from a project hook. |
-| The `pages` export | A collection the host writes after render, `{source, path: output-path, metadata, data?}` per page, read by `assemble` hooks. |
+| The `pages` export | A collection the host writes after render, `{source, path: output-path, metadata: {"map": "any"}, data?}` per page, read by `assemble` hooks. |
 | A render result's `data` | Renderers write entries like hooks. The `render` capability gains `reads` and `writes` (collection items only); a render result carries `entries`. A search-index record per page is an entry. |
 | `assemble` files | The `files` collection, below. |
 
@@ -341,6 +340,27 @@ This removes ext-ref's hand-written `after("sphinx-addons/*")` and
 `after("transform-links/apply")`, and most role readers' `custom:role`
 reads.
 
+### Declarations are required
+
+`reads` and `writes` are required on every hook; an empty list means
+none. The `any` data item and its default for omitted declarations (a
+remnant of the migration to declared hooks, "Undeclared" in
+`spec/wire.md`) are removed.
+
+`*` is reserved as a glob in node items: `{"node": "*"}` names every
+known doctree node, that is every core kind, every defined custom kind,
+and `directive` and `role` nodes of any name. It is for hooks that
+expand their own placeholders into content of any kind, such as a
+parsed doc comment, which can hold other plugins' directives and roles.
+It covers no metadata key, collection or document set; a hook that also
+writes those names them. A hook writing `{"node": "*"}` is related to
+every hook that reads or writes a node, so it runs one at a time with
+them in its stage: slow, never mis-ordered. Reading `{"node": "*"}` does
+not narrow which documents a hook is sent.
+
+The `<domain>:*` pattern for roles stays as it is; `*` alone is not a
+role name.
+
 ### Changing nodes
 
 Any hook may change any node, core kinds included, if it declares it.
@@ -399,8 +419,10 @@ From the earlier draft, unchanged:
 ## Open
 
 - **What each stage promises.** Typed roles and collections may remove
-  most of the need (the two `any` writers, apidoc's and sphinx-addons'
-  `apply`, are expanders of their own placeholders). Related:
+  most of the need (the two hooks writing `{"node": "*"}`, apidoc's and
+  sphinx-addons' `apply`, are expanders of their own placeholders;
+  apidoc is expected to move to explicit directives and settings for
+  injecting API docs). Related:
   lsdocs-apidoc#20, #21, lsdocs-sphinx-addons#27, lsdocs/lsdocs#48.
   Revisit after this lands.
 - **How render-html orders assets** it collects (an `order` field, or
@@ -430,6 +452,9 @@ Not discussed; decided here, open to change:
 - `lsdocs shapes`' output format.
 - Diagnostic codes for the new warnings and errors.
 - Migrating first-party plugins: every export becomes a collection;
+  every hook declares `reads` and `writes`; the `any` writers (apidoc's
+  and sphinx-addons' `apply`) write `{"node": "*"}` plus any metadata
+  keys they set;
   every `custom:role` reader reads `{"role": ...}`; `assemble` file
   writers write `files`; parsers declare built-ins and make `directive`
   and `role` nodes; lsdocs-doctree gains the two node types.
