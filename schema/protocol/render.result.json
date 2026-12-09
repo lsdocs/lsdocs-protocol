@@ -4,14 +4,19 @@
   "description": "Result of [`request::Render`].",
   "type": "object",
   "properties": {
-    "data": {
-      "description": "Data about the page, in any shape the plugin likes, carried in\n[`RenderedPage::data`] in the `pages` export that `assemble` hooks\nread (a search index's entry for the page, say). Cached with the\nresult, so a page that is not rendered again keeps it. Omitted\nwhen null."
-    },
     "diagnostics": {
       "description": "Problems found.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/Diagnostic"
+      }
+    },
+    "entries": {
+      "description": "Entries for the collections the renderer writes\n([`RenderCapability::writes`]), e.g. a search index's record for\nthe page. Cached with the result, so a page that is not rendered\nagain keeps them.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": true
       }
     },
     "extension": {

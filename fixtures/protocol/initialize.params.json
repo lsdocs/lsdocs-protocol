@@ -22,5 +22,6 @@
   "config": {
     "dir": "/home/me/my-docs/.config",
     "name": "toc"
-  }
+  },
+  "stash": "/home/me/my-docs/.lsdocs-cache/stash/toc"
 }

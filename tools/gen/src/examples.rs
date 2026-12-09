@@ -12,12 +12,12 @@ use lsdocs_doctree::{
     text,
 };
 use lsdocs_protocol::{
-    ArgumentSyntax, Builtins, CancelParams, Capabilities, CollectionItem, CompoundShape,
-    ConfigInfo, ContentSyntax, Data, Defines, Definition, Diagnostic, DiagnosticsParams,
-    DirectiveSyntax, Empty, ExportParams, Field, Fragment, FragmentContext, HookDecl,
+    ArgumentSyntax, Builtins, CancelParams, Capabilities, CollectionItem, CollectionParams,
+    CompoundShape, ConfigInfo, ContentSyntax, Data, Defines, Definition, Diagnostic,
+    DiagnosticsParams, DirectiveSyntax, Empty, Entry, Field, Fragment, FragmentContext, HookDecl,
     HookDocumentParams, HookDocumentResult, HookProjectParams, HookProjectResult, HostParseParams,
-    InitializeParams, InitializeResult, LogLevel, LogParams, NamedShape, OptionSyntax, Origin,
-    OutputFile, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult, ProgramInfo,
+    InitializeParams, InitializeResult, InitializedParams, LogLevel, LogParams, NamedShape,
+    OptionSyntax, Origin, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult, ProgramInfo,
     ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult, RoleSyntax, Scope,
     Severity, SiteInfo, Stage, Syntax,
 };
@@ -291,7 +291,8 @@ pub struct Messages {
     pub hook_document_result: HookDocumentResult,
     pub hook_project_params: HookProjectParams,
     pub hook_project_result: HookProjectResult,
-    pub export_params: ExportParams,
+    pub collection_params: CollectionParams,
+    pub initialized: InitializedParams,
     pub cancel: CancelParams,
     pub log: LogParams,
     pub progress: ProgressParams,
@@ -330,6 +331,7 @@ impl Messages {
                     dir: "/home/me/my-docs/.config".into(),
                     name: "toc".into(),
                 },
+                stash: "/home/me/my-docs/.lsdocs-cache/stash/toc".into(),
             },
             initialize_result: InitializeResult {
                 protocol_version: PROTOCOL_VERSION.into(),
@@ -463,7 +465,10 @@ impl Messages {
                     .to_vec(),
                 extension: "html".into(),
                 diagnostics: vec![],
-                data: json!({"words": 2}),
+                entries: BTreeMap::from([(
+                    "search".into(),
+                    vec![json!({"title": "Getting started", "words": 2})],
+                )]),
             },
             hook_document_params: HookDocumentParams {
                 hook: "toc".into(),
@@ -475,9 +480,9 @@ impl Messages {
                     ("toc".into(), json!([{"id": "getting-started", "level": 1}])),
                     ("draft".into(), json!(null)),
                 ])),
-                exports: BTreeMap::from([(
+                entries: BTreeMap::from([(
                     "headings".into(),
-                    json!([{"id": "getting-started", "level": 1}]),
+                    vec![json!({"id": "getting-started", "level": 1})],
                 )]),
                 diagnostics: vec![warning.clone()],
                 dependencies: vec![],
@@ -486,7 +491,10 @@ impl Messages {
                 hook: "index".into(),
             },
             hook_project_result: HookProjectResult {
-                exports: BTreeMap::new(),
+                entries: BTreeMap::from([(
+                    "files".into(),
+                    vec![json!({"path": "sitemap.xml", "content": {"stash": "sitemap.xml"}})],
+                )]),
                 documents: vec![{
                     let mut index = Document::new("genindex.md");
                     index.metadata.insert("nav_exclude".into(), json!(true));
@@ -500,16 +508,19 @@ impl Messages {
                     ];
                     index
                 }],
-                files: vec![OutputFile {
-                    path: "sitemap.xml".into(),
-                    output: b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n".to_vec(),
-                }],
                 diagnostics: vec![],
                 dependencies: vec![],
             },
-            export_params: ExportParams {
+            collection_params: CollectionParams {
                 name: "headings".into(),
-                value: json!([{"id": "getting-started", "level": 1}]),
+                entries: vec![Entry {
+                    from: "transform-toc".into(),
+                    source: Some("guide.md".into()),
+                    value: json!({"id": "getting-started", "level": 1}),
+                }],
+            },
+            initialized: InitializedParams {
+                unread: vec!["html-assets".into()],
             },
             cancel: CancelParams { id: 42 },
             log: LogParams {

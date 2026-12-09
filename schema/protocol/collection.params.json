@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CollectionParams",
+  "description": "Parameters of [`request::Collection`].",
+  "type": "object",
+  "properties": {
+    "entries": {
+      "description": "Its entries, in graph order, then document source order, then\nresult order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Entry"
+      }
+    },
+    "name": {
+      "description": "The collection's name.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "entries"
+  ],
+  "$defs": {
+    "Entry": {
+      "description": "An entry of a collection as readers get it: the value, stamped by the\nhost with the plugin that wrote it and, for a document hook, the\ndocument it was called on.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "The writing plugin's name.",
+          "type": "string"
+        },
+        "source": {
+          "description": "The document a document hook was called on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "The entry, reduced to the reader's shape."
+        }
+      },
+      "required": [
+        "from",
+        "value"
+      ]
+    }
+  }
+}

@@ -25,16 +25,12 @@
         "$ref": "#/$defs/Document"
       }
     },
-    "exports": {
-      "description": "Values to export by name.",
+    "entries": {
+      "description": "Entries for the collections the hook writes.",
       "type": "object",
-      "additionalProperties": true
-    },
-    "files": {
-      "description": "Files for the host to write.",
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/OutputFile"
+      "additionalProperties": {
+        "type": "array",
+        "items": true
       }
     }
   },
@@ -1388,30 +1384,6 @@
         "domain",
         "kind",
         "name"
-      ]
-    },
-    "OutputFile": {
-      "description": "A file for the host to write.",
-      "type": "object",
-      "properties": {
-        "output": {
-          "description": "The file's content. Sent as MessagePack `bin`.",
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0
-          }
-        },
-        "path": {
-          "description": "Path relative to the output directory, with `/` separators. It may\nnot leave the output directory or replace a rendered page.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "output"
       ]
     },
     "Paragraph": {

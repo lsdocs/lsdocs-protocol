@@ -48,7 +48,12 @@
     10
   ],
   "extension": "html",
-  "data": {
-    "words": 2
+  "entries": {
+    "search": [
+      {
+        "title": "Getting started",
+        "words": 2
+      }
+    ]
   }
 }

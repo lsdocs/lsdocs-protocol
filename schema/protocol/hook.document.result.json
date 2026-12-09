@@ -29,10 +29,13 @@
         }
       ]
     },
-    "exports": {
-      "description": "Values to export by name.",
+    "entries": {
+      "description": "Entries for the collections the hook writes.",
       "type": "object",
-      "additionalProperties": true
+      "additionalProperties": {
+        "type": "array",
+        "items": true
+      }
     },
     "metadata": {
       "description": "Metadata to merge into the document's; a `null` value removes the key.",

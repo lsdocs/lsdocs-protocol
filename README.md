@@ -35,5 +35,5 @@ exactly until 1.0 (see "Versions" in the spec).
 - [ ] Share project-wide data (the navigation) once instead of per page
       (open; when the navigation's cost matters).
 - [ ] Run hooks that write no node kind concurrently on one document and
-      merge their metadata patches and exports (the spec allows it; the
+      merge their metadata patches and collection entries (the spec allows it; the
       host may still run them one at a time).
