@@ -455,9 +455,9 @@ plugin's collections, readers, writers and shapes.
   writers but no reader: "icons writes `html-assets`, which no
   configured plugin reads; its entries are dropped". Those entries are
   then dropped without further warnings.
-- **The host tells each plugin which of its written collections are
-  unread**, in the `initialized` notification's `unread`, so it can skip
-  that work: an icon plugin with only a PDF renderer configured builds
+- **The host tells each plugin what goes unread**: the collections it
+  writes that nobody reads, in the `unread` field of the `initialized`
+  notification, so it can skip that work: an icon plugin with only a PDF renderer configured builds
   no CSS.
 - **An entry for a collection the hook did not declare** in `writes` is
   dropped with a warning naming the hook (code `undeclared-entry`).
