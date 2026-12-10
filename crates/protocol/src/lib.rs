@@ -14,8 +14,8 @@
 //! 3. Phase requests, as the plugin's capabilities allow:
 //!    [`request::Parse`], then [`request::HookDocument`] and
 //!    [`request::HookProject`] in the order of the hook graph (with
-//!    [`request::Export`] handing over exported values), then
-//!    [`request::Render`].
+//!    [`request::Collection`] handing over the collections a hook reads),
+//!    then [`request::Render`].
 //! 4. Host -> plugin: [`request::Shutdown`], then [`notification::Exit`].
 //!
 //! Plugins may send [`notification::Log`], [`notification::Progress`] and
@@ -32,12 +32,15 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 pub use lsdocs_doctree as doctree;
+
+pub mod shape;
 use lsdocs_doctree::{Document, Metadata, Span, Value};
+pub use shape::{CompoundShape, Field, NamedShape, Shape};
 
 /// Protocol version spoken by this crate: `MAJOR.MINOR`, with `-rc.N` for
 /// a release candidate. See [`compatible`] and "Versions" in
 /// `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "1.0-rc.2";
+pub const PROTOCOL_VERSION: &str = "1.0-rc.3";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk: the same
 /// major version, and, if either is a release candidate, the very same
@@ -100,9 +103,9 @@ pub mod request {
         /// Host -> plugin. Runs a project-scope hook the plugin declared in
         /// [`Capabilities::hooks`], once per build.
         HookProject = "hook/project", HookProjectParams => HookProjectResult;
-        /// Host -> plugin. Hands a plugin the value another plugin's
-        /// project-scope hook exported under `name`.
-        Export = "export", ExportParams => ();
+        /// Host -> plugin. Hands a plugin a complete collection, once,
+        /// before its first hook or render that reads it.
+        Collection = "collection", CollectionParams => ();
         /// Host -> plugin. Renders one document to an output format.
         Render = "render", RenderParams => RenderResult;
         /// Plugin -> host. Parses a piece of text with the parser that
@@ -132,7 +135,7 @@ pub mod notification {
     notifications! {
         /// Host -> plugin. Sent after the initialize response; phase requests
         /// may follow.
-        Initialized = "initialized", ();
+        Initialized = "initialized", InitializedParams;
         /// Host -> plugin. The plugin should exit now.
         Exit = "exit", ();
         /// Either direction. Cancels an in-flight request.
@@ -218,6 +221,22 @@ pub struct InitializeParams {
     /// Where the plugin's settings are.
     #[serde(default)]
     pub config: ConfigInfo,
+    /// Absolute path of the plugin's stash: a directory of its own for
+    /// files it makes during the build, kept between builds. A `file`
+    /// value naming `{"stash": "<path>"}` is relative to the writer's
+    /// stash.
+    #[serde(default)]
+    pub stash: String,
+}
+
+/// Parameters of [`notification::Initialized`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct InitializedParams {
+    /// Collections the plugin writes that no configured plugin reads; the
+    /// host drops their entries, so the plugin may skip the work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
 }
 
 /// Where a plugin's settings are: the project's `.config/` directory, whose
@@ -456,26 +475,74 @@ pub struct Empty {}
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Data {
-    /// Nodes of a kind (e.g. `"heading"` or `"custom:mermaid"`).
+    /// Nodes of a kind (e.g. `"heading"` or `"custom:mermaid"`); `"*"`
+    /// for every known document-tree node, directives and roles
+    /// included.
     Node(String),
+    /// Directive nodes of a name, e.g. `"note"`.
+    Directive(String),
+    /// Role nodes of a name, e.g. `"py:func"`, or every role of a domain,
+    /// e.g. `"py:*"`.
+    Role(String),
     /// A document metadata key.
     Metadata(String),
-    /// A named export of a project-scope hook.
-    Export(String),
+    /// A collection, with the shape the hook reads or writes.
+    Collection(CollectionItem),
     /// The set of documents itself.
     Documents(Empty),
-    /// Anything.
-    Any(Empty),
+}
+
+/// A collection a hook reads or writes: `{"name": ..., "shape": ...}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CollectionItem {
+    /// The collection's name, global to the project.
+    pub name: String,
+    /// For a reader, what it requires of each entry; for a writer, what
+    /// it provides.
+    pub shape: Shape,
 }
 
 impl Data {
-    /// Whether `name` is a valid export name: non-empty, ASCII letters,
-    /// digits, `-`, `_` and `.`.
-    pub fn is_valid_export_name(name: &str) -> bool {
+    /// Whether `name` is a valid collection name: non-empty, ASCII
+    /// letters, digits, `-`, `_` and `.`.
+    pub fn is_valid_collection_name(name: &str) -> bool {
         !name.is_empty()
             && name
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    }
+
+    /// The node kinds this item selects, as a pattern for
+    /// [`kind_matches`]: a node item's kind, `"directive:<name>"` or
+    /// `"role:<name>"`; `None` for other items.
+    pub fn kind_pattern(&self) -> Option<String> {
+        match self {
+            Data::Node(kind) => Some(kind.clone()),
+            Data::Directive(name) => Some(format!("directive:{name}")),
+            Data::Role(name) => Some(format!("role:{name}")),
+            _ => None,
+        }
+    }
+}
+
+/// Whether a node kind (see `Node::kind`) matches a pattern: `"*"`
+/// matches every kind, `"role:<domain>:*"` every role of that domain, and
+/// anything else only itself.
+pub fn kind_matches(pattern: &str, kind: &str) -> bool {
+    if pattern == "*" || pattern == kind {
+        return true;
+    }
+    match pattern
+        .strip_prefix("role:")
+        .and_then(|p| p.strip_suffix(":*"))
+    {
+        Some(domain) if !domain.is_empty() => kind
+            .strip_prefix("role:")
+            .and_then(|k| k.strip_prefix(domain))
+            .and_then(|k| k.strip_prefix(':'))
+            .is_some_and(|role| !role.is_empty()),
+        _ => false,
     }
 }
 
@@ -515,12 +582,10 @@ pub struct HookDecl {
     pub scope: Scope,
     /// The phase it runs in.
     pub stage: Stage,
-    /// What it reads; omitted means anything.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reads: Option<Vec<Data>>,
-    /// What it writes; omitted means anything.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub writes: Option<Vec<Data>>,
+    /// What it reads.
+    pub reads: Vec<Data>,
+    /// What it writes.
+    pub writes: Vec<Data>,
     /// Hooks that must run after this one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub before: Vec<String>,
@@ -530,29 +595,13 @@ pub struct HookDecl {
 }
 
 impl HookDecl {
-    /// What the hook reads; `[any]` if it did not say.
-    pub fn reads(&self) -> Vec<Data> {
-        self.reads
-            .clone()
-            .unwrap_or_else(|| vec![Data::Any(Empty {})])
-    }
-
-    /// What the hook writes; `[any]` if it did not say.
-    pub fn writes(&self) -> Vec<Data> {
-        self.writes
-            .clone()
-            .unwrap_or_else(|| vec![Data::Any(Empty {})])
-    }
-
-    /// The node kinds the hook reads.
-    pub fn node_filter(&self) -> Vec<&str> {
+    /// The node kind patterns the hook reads (see [`kind_matches`]),
+    /// except `"*"`, which does not narrow the documents it is run on.
+    pub fn node_filter(&self) -> Vec<String> {
         self.reads
             .iter()
-            .flatten()
-            .filter_map(|d| match d {
-                Data::Node(kind) => Some(kind.as_str()),
-                _ => None,
-            })
+            .filter_map(Data::kind_pattern)
+            .filter(|p| p != "*")
             .collect()
     }
 }
@@ -609,6 +658,29 @@ impl Defines {
 pub struct ParseCapability {
     /// File extensions handled, without the dot, e.g. `["md", "markdown"]`.
     pub extensions: Vec<String>,
+    /// The directives and roles the parser's format builds in. They are
+    /// the base that plugin definitions apply over.
+    #[serde(default, skip_serializing_if = "Builtins::is_empty")]
+    pub builtins: Builtins,
+}
+
+/// The directives and roles a parser's format builds in.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Builtins {
+    /// Built-in directives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub directives: Vec<DirectiveSyntax>,
+    /// Built-in roles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<RoleSyntax>,
+}
+
+impl Builtins {
+    /// Whether nothing is built in.
+    pub fn is_empty(&self) -> bool {
+        self.directives.is_empty() && self.roles.is_empty()
+    }
 }
 
 /// Rendering capability.
@@ -617,6 +689,14 @@ pub struct ParseCapability {
 pub struct RenderCapability {
     /// Output formats produced, e.g. `["html"]`.
     pub formats: Vec<String>,
+    /// Collections the renderer reads, complete before it renders
+    /// (collection items only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<Data>,
+    /// Collections the renderer writes entries to (collection items
+    /// only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub writes: Vec<Data>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -760,13 +840,16 @@ pub struct RenderResult {
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
-    /// Data about the page, in any shape the plugin likes, carried in
-    /// [`RenderedPage::data`] in the `pages` export that `assemble` hooks
-    /// read (a search index's entry for the page, say). Cached with the
-    /// result, so a page that is not rendered again keeps it. Omitted
-    /// when null.
-    #[serde(default, skip_serializing_if = "Value::is_null")]
-    pub data: Value,
+    /// Entries for the collections the renderer writes
+    /// ([`RenderCapability::writes`]), e.g. a search index's record for
+    /// the page. Cached with the result, so a page that is not rendered
+    /// again keeps them.
+    #[serde(
+        default,
+        skip_serializing_if = "Entries::is_empty",
+        deserialize_with = "entries::deserialize"
+    )]
+    pub entries: Entries,
 }
 
 /// A page written by the render phase.
@@ -781,9 +864,6 @@ pub struct RenderedPage {
     /// The document's metadata after the hooks ran.
     #[serde(default, skip_serializing_if = "Metadata::is_empty")]
     pub metadata: Metadata,
-    /// The `data` of the page's [`RenderResult`]. Omitted when null.
-    #[serde(default, skip_serializing_if = "Value::is_null")]
-    pub data: Value,
 }
 
 /// Parameters of [`request::HookDocument`].
@@ -806,9 +886,13 @@ pub struct HookDocumentResult {
     /// Metadata to merge into the document's; a `null` value removes the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Metadata>,
-    /// Values to export by name.
-    #[serde(default, skip_serializing_if = "Metadata::is_empty")]
-    pub exports: Metadata,
+    /// Entries for the collections the hook writes.
+    #[serde(
+        default,
+        skip_serializing_if = "Entries::is_empty",
+        deserialize_with = "entries::deserialize"
+    )]
+    pub entries: Entries,
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
@@ -829,15 +913,16 @@ pub struct HookProjectParams {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct HookProjectResult {
-    /// Values to export by name.
-    #[serde(default, skip_serializing_if = "Metadata::is_empty")]
-    pub exports: Metadata,
+    /// Entries for the collections the hook writes.
+    #[serde(
+        default,
+        skip_serializing_if = "Entries::is_empty",
+        deserialize_with = "entries::deserialize"
+    )]
+    pub entries: Entries,
     /// Documents the hook generates, which join the project.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub documents: Vec<Document>,
-    /// Files for the host to write.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub files: Vec<OutputFile>,
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
@@ -846,27 +931,184 @@ pub struct HookProjectResult {
     pub dependencies: Vec<String>,
 }
 
-/// Parameters of [`request::Export`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// Entries a result adds, by collection name.
+///
+/// Values are JSON values; MessagePack `bin` in an entry (a `file`'s
+/// bytes) decodes as a list of integers 0 to 255, which decodes back to
+/// bytes in [`FileContent::Bytes`].
+pub type Entries = std::collections::BTreeMap<String, Vec<Value>>;
+
+/// Decoding [`Entries`] from MessagePack, which may hold `bin`.
+mod entries {
+    use std::fmt;
+
+    use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
+
+    use super::{Entries, Value};
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Entries, D::Error> {
+        let entries: std::collections::BTreeMap<String, Vec<AnyValue>> =
+            serde::Deserialize::deserialize(d)?;
+        Ok(entries
+            .into_iter()
+            .map(|(k, v)| (k, v.into_iter().map(|AnyValue(v)| v).collect()))
+            .collect())
+    }
+
+    /// A JSON value that also accepts bytes.
+    struct AnyValue(Value);
+
+    impl<'de> serde::Deserialize<'de> for AnyValue {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            d.deserialize_any(AnyValueVisitor).map(AnyValue)
+        }
+    }
+
+    struct AnyValueVisitor;
+
+    impl<'de> Visitor<'de> for AnyValueVisitor {
+        type Value = Value;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("any value")
+        }
+        fn visit_bool<E: de::Error>(self, v: bool) -> Result<Value, E> {
+            Ok(Value::Bool(v))
+        }
+        fn visit_i64<E: de::Error>(self, v: i64) -> Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_u64<E: de::Error>(self, v: u64) -> Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_f64<E: de::Error>(self, v: f64) -> Result<Value, E> {
+            Ok(serde_json::Number::from_f64(v).map_or(Value::Null, Value::Number))
+        }
+        fn visit_str<E: de::Error>(self, v: &str) -> Result<Value, E> {
+            Ok(Value::String(v.to_owned()))
+        }
+        fn visit_string<E: de::Error>(self, v: String) -> Result<Value, E> {
+            Ok(Value::String(v))
+        }
+        fn visit_bytes<E: de::Error>(self, v: &[u8]) -> Result<Value, E> {
+            Ok(Value::Array(v.iter().map(|b| Value::from(*b)).collect()))
+        }
+        fn visit_none<E: de::Error>(self) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_unit<E: de::Error>(self) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+            d.deserialize_any(self)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+            let mut items = Vec::new();
+            while let Some(AnyValue(v)) = seq.next_element()? {
+                items.push(v);
+            }
+            Ok(Value::Array(items))
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+            let mut out = serde_json::Map::new();
+            while let Some((k, AnyValue(v))) = map.next_entry::<String, AnyValue>()? {
+                out.insert(k, v);
+            }
+            Ok(Value::Object(out))
+        }
+    }
+}
+
+/// An entry of a collection as readers get it: the value, stamped by the
+/// host with the plugin that wrote it and, for a document hook, the
+/// document it was called on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ExportParams {
-    /// The export's name.
-    pub name: String,
-    /// The exported value.
+pub struct Entry {
+    /// The writing plugin's name.
+    pub from: String,
+    /// The document a document hook was called on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The entry, reduced to the reader's shape.
     pub value: Value,
 }
 
-/// A file for the host to write.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// Parameters of [`request::Collection`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct OutputFile {
+pub struct CollectionParams {
+    /// The collection's name.
+    pub name: String,
+    /// Its entries, in graph order, then document source order, then
+    /// result order.
+    pub entries: Vec<Entry>,
+}
+
+/// The collection the host writes after render, one entry per page
+/// ([`RenderedPage`]), read by `assemble` hooks.
+pub const PAGES: &str = "pages";
+
+/// The collection the host reads and writes to the output at the end of
+/// the build ([`FileEntry`]).
+pub const FILES: &str = "files";
+
+/// The shape of a [`PAGES`] entry: `{source, path, metadata}`.
+pub fn pages_shape() -> Shape {
+    record([
+        ("source", NamedShape::Source.into()),
+        ("path", NamedShape::OutputPath.into()),
+        (
+            "metadata",
+            CompoundShape::Map(Box::new(NamedShape::Any.into())).into(),
+        ),
+    ])
+}
+
+/// The shape of a [`FILES`] entry: `{path, content}`.
+pub fn files_shape() -> Shape {
+    record([
+        ("path", NamedShape::OutputPath.into()),
+        ("content", NamedShape::File.into()),
+    ])
+}
+
+fn record<const N: usize>(fields: [(&str, Shape); N]) -> Shape {
+    CompoundShape::Record(
+        fields
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), Field::Required(v)))
+            .collect(),
+    )
+    .into()
+}
+
+/// A file's content: a path in the writer's stash, or bytes (MessagePack
+/// `bin`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum FileContent {
+    /// A path relative to the writing plugin's stash, `/`-separated.
+    Stash(String),
+    /// The bytes themselves.
+    Bytes(
+        #[serde(with = "serde_bytes")]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<u8>"))]
+        Vec<u8>,
+    ),
+}
+
+/// An entry of the [`FILES`] collection: a file for the host to write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FileEntry {
     /// Path relative to the output directory, with `/` separators. It may
-    /// not leave the output directory or replace a rendered page.
+    /// not leave the output directory or take a path a page or another
+    /// file takes.
     pub path: String,
-    /// The file's content. Sent as MessagePack `bin`.
-    #[serde(with = "serde_bytes")]
-    #[cfg_attr(feature = "schema", schemars(with = "Vec<u8>"))]
-    pub output: Vec<u8>,
+    /// The file's content.
+    pub content: FileContent,
 }
 
 // ---------------------------------------------------------------------------
@@ -1108,7 +1350,7 @@ mod tests {
     fn hook_methods() {
         assert_eq!(<request::HookDocument as Request>::METHOD, "hook/document");
         assert_eq!(<request::HookProject as Request>::METHOD, "hook/project");
-        assert_eq!(<request::Export as Request>::METHOD, "export");
+        assert_eq!(<request::Collection as Request>::METHOD, "collection");
     }
 
     #[test]
@@ -1117,11 +1359,6 @@ mod tests {
             serde_json::to_value(HookDocumentResult::default()).unwrap(),
             serde_json::json!({})
         );
-    }
-
-    #[test]
-    fn version_is_rc2() {
-        assert_eq!(PROTOCOL_VERSION, "1.0-rc.2");
     }
 
     #[test]
@@ -1135,8 +1372,8 @@ mod tests {
                 id: "toc".into(),
                 scope: Scope::Document,
                 stage: Stage::Decorate,
-                reads: Some(vec![Data::Node("heading".into())]),
-                writes: None,
+                reads: vec![Data::Node("heading".into())],
+                writes: vec![],
                 before: vec![],
                 after: vec!["x".into()],
             }],
@@ -1202,28 +1439,42 @@ mod tests {
     fn data_items_are_one_key_maps() {
         let items = vec![
             Data::Node("section".into()),
+            Data::Directive("note".into()),
+            Data::Role("py:*".into()),
             Data::Metadata("toc".into()),
-            Data::Export("py-objects".into()),
+            Data::Collection(CollectionItem {
+                name: "html-assets".into(),
+                shape: NamedShape::String.into(),
+            }),
             Data::Documents(Empty {}),
-            Data::Any(Empty {}),
         ];
+        let json = serde_json::to_value(&items).unwrap();
         assert_eq!(
-            serde_json::to_value(&items).unwrap(),
+            json,
             serde_json::json!([
-                {"node": "section"}, {"metadata": "toc"}, {"export": "py-objects"},
-                {"documents": {}}, {"any": {}}
+                {"node": "section"}, {"directive": "note"}, {"role": "py:*"},
+                {"metadata": "toc"},
+                {"collection": {"name": "html-assets", "shape": "string"}},
+                {"documents": {}}
             ])
         );
+        assert_eq!(serde_json::from_value::<Vec<Data>>(json).unwrap(), items);
+        assert!(serde_json::from_value::<Data>(serde_json::json!({"any": {}})).is_err());
+        assert!(serde_json::from_value::<Data>(serde_json::json!({"export": "x"})).is_err());
     }
 
     #[test]
-    fn hook_decl_defaults_to_any() {
+    fn hook_decl_requires_reads_and_writes() {
+        let r: Result<HookDecl, _> = serde_json::from_value(serde_json::json!(
+            {"id": "x", "scope": "document", "stage": "resolve"}));
+        assert!(r.is_err());
         let h: HookDecl = serde_json::from_value(serde_json::json!(
-            {"id": "x", "scope": "document", "stage": "resolve"}))
+            {"id": "x", "scope": "document", "stage": "resolve", "reads": [], "writes": []}))
         .unwrap();
-        assert_eq!(h.reads(), vec![Data::Any(Empty {})]);
-        assert_eq!(h.writes(), vec![Data::Any(Empty {})]);
-        assert!(h.node_filter().is_empty());
+        assert!(h.reads.is_empty() && h.writes.is_empty());
+        let json = serde_json::to_value(&h).unwrap();
+        assert_eq!(json["reads"], serde_json::json!([]));
+        assert_eq!(json["writes"], serde_json::json!([]));
     }
 
     #[test]
@@ -1232,15 +1483,67 @@ mod tests {
             id: "x".into(),
             scope: Scope::Document,
             stage: Stage::Structure,
-            reads: Some(vec![
+            reads: vec![
                 Data::Node("heading".into()),
+                Data::Directive("note".into()),
+                Data::Role("py:*".into()),
                 Data::Metadata("m".into()),
-            ]),
-            writes: None,
+                Data::Node("*".into()),
+            ],
+            writes: vec![],
             before: vec![],
             after: vec![],
         };
-        assert_eq!(h.node_filter(), vec!["heading"]);
+        assert_eq!(
+            h.node_filter(),
+            vec!["heading", "directive:note", "role:py:*"]
+        );
+    }
+
+    #[test]
+    fn kind_patterns_match() {
+        assert_eq!(Data::Node("*".into()).kind_pattern().as_deref(), Some("*"));
+        assert_eq!(
+            Data::Role("py:func".into()).kind_pattern().as_deref(),
+            Some("role:py:func")
+        );
+        assert_eq!(Data::Metadata("x".into()).kind_pattern(), None);
+        assert!(kind_matches("*", "heading"));
+        assert!(kind_matches("*", "role:py:func"));
+        assert!(kind_matches("role:py:*", "role:py:func"));
+        assert!(!kind_matches("role:py:*", "role:pyx:f"));
+        assert!(!kind_matches("role:py:*", "role:py:"));
+        assert!(kind_matches("directive:note", "directive:note"));
+        assert!(!kind_matches("directive:note", "directive:notes"));
+        assert!(!kind_matches("heading", "section"));
+    }
+
+    #[test]
+    fn version_is_rc3() {
+        assert_eq!(PROTOCOL_VERSION, "1.0-rc.3");
+    }
+
+    #[test]
+    fn parsers_declare_builtins_and_renderers_collections() {
+        let parse = ParseCapability {
+            extensions: vec!["rst".into()],
+            builtins: Builtins::default(),
+        };
+        assert_eq!(
+            serde_json::to_value(&parse).unwrap(),
+            serde_json::json!({"extensions": ["rst"]})
+        );
+        let parse: ParseCapability = serde_json::from_value(serde_json::json!({
+            "extensions": ["rst"],
+            "builtins": {"directives": [{"name": "note", "content": "blocks"}],
+                         "roles": [{"name": "kbd"}]}
+        }))
+        .unwrap();
+        assert_eq!(parse.builtins.directives[0].name, "note");
+        assert_eq!(parse.builtins.roles[0].name, "kbd");
+        let render: RenderCapability =
+            serde_json::from_value(serde_json::json!({"formats": ["html"]})).unwrap();
+        assert!(render.reads.is_empty() && render.writes.is_empty());
     }
 
     #[test]
@@ -1294,11 +1597,125 @@ mod tests {
     }
 
     #[test]
-    fn export_names() {
-        assert!(Data::is_valid_export_name("toc.collected"));
-        assert!(Data::is_valid_export_name("py-objects_2"));
-        assert!(!Data::is_valid_export_name(""));
-        assert!(!Data::is_valid_export_name("a b"));
-        assert!(!Data::is_valid_export_name("caf\u{e9}"));
+    fn results_carry_entries() {
+        let r: HookProjectResult = serde_json::from_value(serde_json::json!({
+            "entries": {"html-assets": [{"path": "_assets/a.css", "kind": "css"}]},
+            "diagnostics": [], "dependencies": []}))
+        .unwrap();
+        assert_eq!(r.entries["html-assets"].len(), 1);
+        assert_eq!(
+            serde_json::to_value(HookDocumentResult::default()).unwrap(),
+            serde_json::json!({})
+        );
+        let render: RenderResult = serde_json::from_value(serde_json::json!({
+            "output": [], "extension": "html",
+            "entries": {"search": [{"title": "A"}]}}))
+        .unwrap();
+        assert_eq!(render.entries["search"].len(), 1);
+    }
+
+    #[test]
+    fn entries_are_stamped_by_the_host() {
+        let e = Entry {
+            from: "icons".into(),
+            source: None,
+            value: serde_json::json!({"name": "fa:github"}),
+        };
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({"from": "icons", "value": {"name": "fa:github"}})
+        );
+        let p = CollectionParams {
+            name: "icons".into(),
+            entries: vec![e],
+        };
+        let back: CollectionParams = msgpack::decode(&msgpack::encode(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+        assert_eq!(<request::Collection as Request>::METHOD, "collection");
+    }
+
+    #[test]
+    fn file_content_is_stash_or_bytes() {
+        assert_eq!(
+            serde_json::to_value(FileContent::Stash("i/a.svg".into())).unwrap(),
+            serde_json::json!({"stash": "i/a.svg"})
+        );
+    }
+
+    #[test]
+    fn file_bytes_reach_an_entry_value_and_fit_the_files_shape() {
+        let entry = FileEntry {
+            path: "_assets/a.css".into(),
+            content: FileContent::Bytes(b"a{}".to_vec()),
+        };
+        // A result whose `files` entry carries `bin`, as a plugin sends it.
+        let result = std::collections::BTreeMap::from([("files", vec![entry.clone()])]);
+        let encoded =
+            msgpack::encode(&std::collections::BTreeMap::from([("entries", result)])).unwrap();
+        let decoded: HookProjectResult = msgpack::decode(&encoded).unwrap();
+        let value = decoded.entries["files"][0].clone();
+        assert!(shape::check(&value, &files_shape()).is_ok(), "{value}");
+        let back: FileEntry = serde_json::from_value(value).unwrap();
+        assert_eq!(back, entry);
+    }
+
+    #[test]
+    fn initialized_carries_unread() {
+        let p = InitializedParams {
+            unread: vec!["html-assets".into()],
+        };
+        let json = serde_json::to_value(&p).unwrap();
+        assert_eq!(json, serde_json::json!({"unread": ["html-assets"]}));
+        assert_eq!(
+            serde_json::from_value::<InitializedParams>(json).unwrap(),
+            p
+        );
+        assert_eq!(
+            serde_json::from_value::<InitializedParams>(serde_json::json!({})).unwrap(),
+            InitializedParams::default()
+        );
+    }
+
+    #[test]
+    fn files_shape_requires_path_and_content() {
+        assert!(shape::check(&serde_json::json!({"path": "a"}), &files_shape()).is_err());
+        assert!(
+            shape::check(
+                &serde_json::json!({"path": "a", "content": {"stash": "x"}}),
+                &files_shape()
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn pages_shape_fits_a_rendered_page() {
+        let page = RenderedPage {
+            source: "a.md".into(),
+            path: "a.html".into(),
+            metadata: Metadata::from([("title".into(), serde_json::json!("A"))]),
+        };
+        let value = serde_json::to_value(&page).unwrap();
+        assert!(shape::check(&value, &pages_shape()).is_ok());
+        assert_eq!((PAGES, FILES), ("pages", "files"));
+    }
+
+    #[test]
+    fn initialize_sends_the_stash() {
+        let p: InitializeParams = serde_json::from_value(serde_json::json!({
+            "protocol_version": "1.0-rc.3",
+            "host": {"name": "lsdocs", "version": "0"},
+            "stash": "/p/.lsdocs-cache/stash/icons"}))
+        .unwrap();
+        assert_eq!(p.stash, "/p/.lsdocs-cache/stash/icons");
+    }
+
+    #[test]
+    fn collection_names() {
+        assert!(Data::is_valid_collection_name("toc.collected"));
+        assert!(Data::is_valid_collection_name("py-objects_2"));
+        assert!(!Data::is_valid_collection_name(""));
+        assert!(!Data::is_valid_collection_name("a b"));
+        assert!(!Data::is_valid_collection_name("caf\u{e9}"));
     }
 }

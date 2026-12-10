@@ -45,6 +45,26 @@
         }
       ]
     },
+    "Builtins": {
+      "description": "The directives and roles a parser's format builds in.",
+      "type": "object",
+      "properties": {
+        "directives": {
+          "description": "Built-in directives.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DirectiveSyntax"
+          }
+        },
+        "roles": {
+          "description": "Built-in roles.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoleSyntax"
+          }
+        }
+      }
+    },
     "Capabilities": {
       "description": "What a plugin can do. A phase the plugin does not support is omitted.",
       "type": "object",
@@ -100,6 +120,87 @@
         }
       }
     },
+    "CollectionItem": {
+      "description": "A collection a hook reads or writes: `{\"name\": ..., \"shape\": ...}`.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The collection's name, global to the project.",
+          "type": "string"
+        },
+        "shape": {
+          "description": "For a reader, what it requires of each entry; for a writer, what\nit provides.",
+          "$ref": "#/$defs/Shape"
+        }
+      },
+      "required": [
+        "name",
+        "shape"
+      ]
+    },
+    "CompoundShape": {
+      "description": "A type built from other shapes.",
+      "oneOf": [
+        {
+          "description": "A list of values of one shape.",
+          "type": "object",
+          "properties": {
+            "list": {
+              "$ref": "#/$defs/Shape"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "list"
+          ]
+        },
+        {
+          "description": "A map from strings to values of one shape.",
+          "type": "object",
+          "properties": {
+            "map": {
+              "$ref": "#/$defs/Shape"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "map"
+          ]
+        },
+        {
+          "description": "A map with named fields.",
+          "type": "object",
+          "properties": {
+            "record": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/Field"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "record"
+          ]
+        },
+        {
+          "description": "One of these strings.",
+          "type": "object",
+          "properties": {
+            "enum": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enum"
+          ]
+        }
+      ]
+    },
     "ContentSyntax": {
       "description": "What a directive's content is.",
       "oneOf": [
@@ -124,7 +225,7 @@
       "description": "A piece of build data a hook reads or writes. Encoded as a one-key map,\ne.g. `{\"node\": \"section\"}`.",
       "oneOf": [
         {
-          "description": "Nodes of a kind (e.g. `\"heading\"` or `\"custom:mermaid\"`).",
+          "description": "Nodes of a kind (e.g. `\"heading\"` or `\"custom:mermaid\"`); `\"*\"`\nfor every known document-tree node, directives and roles\nincluded.",
           "type": "object",
           "properties": {
             "node": {
@@ -134,6 +235,32 @@
           "additionalProperties": false,
           "required": [
             "node"
+          ]
+        },
+        {
+          "description": "Directive nodes of a name, e.g. `\"note\"`.",
+          "type": "object",
+          "properties": {
+            "directive": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "directive"
+          ]
+        },
+        {
+          "description": "Role nodes of a name, e.g. `\"py:func\"`, or every role of a domain,\ne.g. `\"py:*\"`.",
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "role"
           ]
         },
         {
@@ -150,16 +277,16 @@
           ]
         },
         {
-          "description": "A named export of a project-scope hook.",
+          "description": "A collection, with the shape the hook reads or writes.",
           "type": "object",
           "properties": {
-            "export": {
-              "type": "string"
+            "collection": {
+              "$ref": "#/$defs/CollectionItem"
             }
           },
           "additionalProperties": false,
           "required": [
-            "export"
+            "collection"
           ]
         },
         {
@@ -173,19 +300,6 @@
           "additionalProperties": false,
           "required": [
             "documents"
-          ]
-        },
-        {
-          "description": "Anything.",
-          "type": "object",
-          "properties": {
-            "any": {
-              "$ref": "#/$defs/Empty"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "any"
           ]
         }
       ]
@@ -282,9 +396,75 @@
         "name"
       ]
     },
+    "DirectiveSyntax": {
+      "description": "A directive: what it accepts, so parsers can split its parts.",
+      "type": "object",
+      "properties": {
+        "argument": {
+          "description": "How the argument is read.",
+          "$ref": "#/$defs/ArgumentSyntax"
+        },
+        "content": {
+          "description": "What its content is.",
+          "$ref": "#/$defs/ContentSyntax"
+        },
+        "final_argument_whitespace": {
+          "description": "Whether the last argument may contain whitespace (it takes the rest\nof the argument text).",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The directive's name, in lower case, e.g. `\"versionadded\"`.",
+          "type": "string"
+        },
+        "optional_arguments": {
+          "description": "How many more arguments it accepts.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "options": {
+          "description": "The options it accepts, by name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/OptionSyntax"
+          }
+        },
+        "required_arguments": {
+          "description": "How many arguments it requires.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
     "Empty": {
       "description": "An empty JSON object, `{}`.",
       "type": "object"
+    },
+    "Field": {
+      "description": "A field of a record: a shape, or `{\"optional\": <shape>}` for a field\nthat may be missing.",
+      "anyOf": [
+        {
+          "description": "A field that is always present.",
+          "$ref": "#/$defs/Shape"
+        },
+        {
+          "description": "A field that may be missing.",
+          "type": "object",
+          "properties": {
+            "optional": {
+              "description": "The field's shape when present.",
+              "$ref": "#/$defs/Shape"
+            }
+          },
+          "required": [
+            "optional"
+          ]
+        }
+      ]
     },
     "HookDecl": {
       "description": "A hook a plugin runs in the build graph.",
@@ -309,11 +489,8 @@
           "type": "string"
         },
         "reads": {
-          "description": "What it reads; omitted means anything.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "description": "What it reads.",
+          "type": "array",
           "items": {
             "$ref": "#/$defs/Data"
           }
@@ -327,11 +504,8 @@
           "$ref": "#/$defs/Stage"
         },
         "writes": {
-          "description": "What it writes; omitted means anything.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "description": "What it writes.",
+          "type": "array",
           "items": {
             "$ref": "#/$defs/Data"
           }
@@ -340,7 +514,69 @@
       "required": [
         "id",
         "scope",
-        "stage"
+        "stage",
+        "reads",
+        "writes"
+      ]
+    },
+    "NamedShape": {
+      "description": "A type with a name and no parameters.",
+      "oneOf": [
+        {
+          "description": "A string.",
+          "type": "string",
+          "const": "string"
+        },
+        {
+          "description": "An integer.",
+          "type": "string",
+          "const": "integer"
+        },
+        {
+          "description": "A floating-point number (an integer also fits).",
+          "type": "string",
+          "const": "float"
+        },
+        {
+          "description": "`true` or `false`.",
+          "type": "string",
+          "const": "boolean"
+        },
+        {
+          "description": "Any value; nothing inside it is checked. For data the user\ndefines, such as a page's front matter.",
+          "type": "string",
+          "const": "any"
+        },
+        {
+          "description": "A file: a path in the writer's stash (`{\"stash\": \"<path>\"}`) or\nbytes (`{\"bytes\": <bin>}`).",
+          "type": "string",
+          "const": "file"
+        },
+        {
+          "description": "A safe relative path in the output directory.",
+          "type": "string",
+          "const": "output-path"
+        },
+        {
+          "description": "A document's source path.",
+          "type": "string",
+          "const": "source"
+        },
+        {
+          "description": "Where a link goes, as a link's `target` (document, anchor, label\nor external `url`).",
+          "type": "string",
+          "const": "target"
+        },
+        {
+          "description": "Inline document-tree content: a list of nodes.",
+          "type": "string",
+          "const": "inline"
+        },
+        {
+          "description": "Block document-tree content: a list of nodes.",
+          "type": "string",
+          "const": "blocks"
+        }
       ]
     },
     "NodeDefinition": {
@@ -384,6 +620,10 @@
       "description": "Parsing capability.",
       "type": "object",
       "properties": {
+        "builtins": {
+          "description": "The directives and roles the parser's format builds in. They are\nthe base that plugin definitions apply over.",
+          "$ref": "#/$defs/Builtins"
+        },
         "extensions": {
           "description": "File extensions handled, without the dot, e.g. `[\"md\", \"markdown\"]`.",
           "type": "array",
@@ -424,10 +664,37 @@
           "items": {
             "type": "string"
           }
+        },
+        "reads": {
+          "description": "Collections the renderer reads, complete before it renders\n(collection items only).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Data"
+          }
+        },
+        "writes": {
+          "description": "Collections the renderer writes entries to (collection items\nonly).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Data"
+          }
         }
       },
       "required": [
         "formats"
+      ]
+    },
+    "RoleSyntax": {
+      "description": "A role: inline text with a name, e.g. `` :kbd:`Ctrl+C` ``.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The role's name, in lower case, e.g. `\"kbd\"`; or `\"<domain>:*\"`,\ne.g. `\"py:*\"`, for every role of a domain (`py:func`, `py:class`,\n...) not declared by name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
       ]
     },
     "Scope": {
@@ -442,6 +709,19 @@
           "description": "Once per project.",
           "type": "string",
           "const": "project"
+        }
+      ]
+    },
+    "Shape": {
+      "description": "The shape of a value: a named type or a compound of shapes.\n\nOn the wire a named type is a string (`\"string\"`) and a compound a\none-key map (`{\"list\": \"string\"}`).",
+      "anyOf": [
+        {
+          "description": "A type with a name and no parameters.",
+          "$ref": "#/$defs/NamedShape"
+        },
+        {
+          "description": "A type built from other shapes.",
+          "$ref": "#/$defs/CompoundShape"
         }
       ]
     },

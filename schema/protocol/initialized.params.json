@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InitializedParams",
+  "description": "Parameters of [`notification::Initialized`].",
+  "type": "object",
+  "properties": {
+    "unread": {
+      "description": "Collections the plugin writes that no configured plugin reads; the\nhost drops their entries, so the plugin may skip the work.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

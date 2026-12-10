@@ -1,0 +1,13 @@
+{
+  "name": "headings",
+  "entries": [
+    {
+      "from": "transform-toc",
+      "source": "guide.md",
+      "value": {
+        "id": "getting-started",
+        "level": 1
+      }
+    }
+  ]
+}

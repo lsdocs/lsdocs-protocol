@@ -71,10 +71,10 @@ pub fn outputs() -> io::Result<Vec<Output>> {
     request::<request::Parse>(&mut out, ex.parse_params, ex.parse_result);
     request::<request::HookDocument>(&mut out, ex.hook_document_params, ex.hook_document_result);
     request::<request::HookProject>(&mut out, ex.hook_project_params, ex.hook_project_result);
-    request::<request::Export>(&mut out, ex.export_params, ());
+    request::<request::Collection>(&mut out, ex.collection_params, ());
     request::<request::Render>(&mut out, ex.render_params, ex.render_result);
     request::<request::HostParse>(&mut out, ex.host_parse_params, ex.host_parse_result);
-    notification::<notification::Initialized>(&mut out, ());
+    notification::<notification::Initialized>(&mut out, ex.initialized);
     notification::<notification::Exit>(&mut out, ());
     notification::<notification::Cancel>(&mut out, ex.cancel);
     notification::<notification::Log>(&mut out, ex.log);
@@ -272,6 +272,8 @@ mod tests {
             "caption",
             "anchor",
             "custom:admonition",
+            "directive:versionadded",
+            "role:option",
         ]
         .into_iter()
         .map(String::from)

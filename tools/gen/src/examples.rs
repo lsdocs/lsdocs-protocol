@@ -6,18 +6,20 @@ use std::collections::BTreeMap;
 
 use lsdocs_doctree::{
     Admonition, Align, Anchor, BlockQuote, Caption, CodeBlock, Custom, DefinitionDescription,
-    DefinitionList, DefinitionTerm, Document, Emphasis, Figure, FootnoteDefinition,
+    DefinitionList, DefinitionTerm, Directive, Document, Emphasis, Figure, FootnoteDefinition,
     FootnoteReference, Heading, Image, InlineCode, LineBreak, Link, LinkTarget, List, ListItem,
-    Math, Paragraph, Raw, Section, Span, Strong, Table, TableCell, TableRow, ThematicBreak, text,
+    Math, Paragraph, Raw, Role, Section, Span, Strong, Table, TableCell, TableRow, ThematicBreak,
+    text,
 };
 use lsdocs_protocol::{
-    ArgumentSyntax, CancelParams, Capabilities, ConfigInfo, ContentSyntax, Data, Defines,
-    Definition, Diagnostic, DiagnosticsParams, DirectiveSyntax, Empty, ExportParams, Fragment,
-    FragmentContext, HookDecl, HookDocumentParams, HookDocumentResult, HookProjectParams,
-    HookProjectResult, HostParseParams, InitializeParams, InitializeResult, LogLevel, LogParams,
-    OptionSyntax, Origin, OutputFile, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult,
-    ProgramInfo, ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult,
-    RoleSyntax, Scope, Severity, SiteInfo, Stage, Syntax,
+    ArgumentSyntax, Builtins, CancelParams, Capabilities, CollectionItem, CollectionParams,
+    CompoundShape, ConfigInfo, ContentSyntax, Data, Defines, Definition, Diagnostic,
+    DiagnosticsParams, DirectiveSyntax, Empty, Entry, Field, Fragment, FragmentContext, HookDecl,
+    HookDocumentParams, HookDocumentResult, HookProjectParams, HookProjectResult, HostParseParams,
+    InitializeParams, InitializeResult, InitializedParams, LogLevel, LogParams, NamedShape,
+    OptionSyntax, Origin, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult, ProgramInfo,
+    ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult, RoleSyntax, Scope,
+    Severity, SiteInfo, Stage, Syntax,
 };
 use serde_json::json;
 
@@ -67,6 +69,7 @@ pub fn document() -> Document {
                                 document: Some("reference/config.md".into()),
                                 anchor: Some("options".into()),
                                 label: None,
+                                url: None,
                             }),
                             children: vec![
                                 Emphasis {
@@ -242,6 +245,31 @@ pub fn document() -> Document {
                     ..Custom::default()
                 }
                 .into(),
+                Directive {
+                    name: "versionadded".into(),
+                    argument: Some("2.0".into()),
+                    options: BTreeMap::from([("class".into(), json!("new"))]),
+                    content: Some("The `--fast` flag.".into()),
+                    children: vec![
+                        Paragraph {
+                            children: vec![
+                                text("The "),
+                                Role {
+                                    name: "option".into(),
+                                    text: "--fast".into(),
+                                    children: vec![text("--fast")],
+                                    ..Role::default()
+                                }
+                                .into(),
+                                text(" flag."),
+                            ],
+                            ..Paragraph::default()
+                        }
+                        .into(),
+                    ],
+                    ..Directive::default()
+                }
+                .into(),
             ],
         }
         .into(),
@@ -263,7 +291,8 @@ pub struct Messages {
     pub hook_document_result: HookDocumentResult,
     pub hook_project_params: HookProjectParams,
     pub hook_project_result: HookProjectResult,
-    pub export_params: ExportParams,
+    pub collection_params: CollectionParams,
+    pub initialized: InitializedParams,
     pub cancel: CancelParams,
     pub log: LogParams,
     pub progress: ProgressParams,
@@ -302,6 +331,7 @@ impl Messages {
                     dir: "/home/me/my-docs/.config".into(),
                     name: "toc".into(),
                 },
+                stash: "/home/me/my-docs/.lsdocs-cache/stash/toc".into(),
             },
             initialize_result: InitializeResult {
                 protocol_version: PROTOCOL_VERSION.into(),
@@ -312,9 +342,39 @@ impl Messages {
                 capabilities: Capabilities {
                     parse: Some(ParseCapability {
                         extensions: vec!["md".into(), "markdown".into()],
+                        builtins: Builtins {
+                            directives: vec![DirectiveSyntax {
+                                name: "eval-rst".into(),
+                                content: ContentSyntax::Text,
+                                ..DirectiveSyntax::default()
+                            }],
+                            roles: vec![],
+                        },
                     }),
                     render: Some(RenderCapability {
                         formats: vec!["html".into()],
+                        reads: vec![Data::Collection(CollectionItem {
+                            name: "html-assets".into(),
+                            shape: CompoundShape::Record(
+                                [
+                                    (
+                                        "path".to_owned(),
+                                        Field::Required(NamedShape::OutputPath.into()),
+                                    ),
+                                    (
+                                        "kind".to_owned(),
+                                        Field::Required(
+                                            CompoundShape::Enum(vec!["css".into(), "js".into()])
+                                                .into(),
+                                        ),
+                                    ),
+                                ]
+                                .into_iter()
+                                .collect(),
+                            )
+                            .into(),
+                        })],
+                        writes: vec![],
                     }),
                     max_concurrency: Some(1),
                     cache: Some("template:3f9a2c".into()),
@@ -323,11 +383,12 @@ impl Messages {
                             id: "toc".into(),
                             scope: Scope::Document,
                             stage: Stage::Decorate,
-                            reads: Some(vec![
+                            reads: vec![
                                 Data::Node("section".into()),
                                 Data::Node("heading".into()),
-                            ]),
-                            writes: Some(vec![Data::Metadata("toc".into())]),
+                                Data::Directive("contents".into()),
+                            ],
+                            writes: vec![Data::Metadata("toc".into())],
                             before: vec![],
                             after: vec![],
                         },
@@ -335,8 +396,8 @@ impl Messages {
                             id: "index".into(),
                             scope: Scope::Project,
                             stage: Stage::Structure,
-                            reads: None,
-                            writes: Some(vec![Data::Documents(Empty {})]),
+                            reads: vec![],
+                            writes: vec![Data::Documents(Empty {})],
                             before: vec![],
                             after: vec![],
                         },
@@ -404,7 +465,10 @@ impl Messages {
                     .to_vec(),
                 extension: "html".into(),
                 diagnostics: vec![],
-                data: json!({"words": 2}),
+                entries: BTreeMap::from([(
+                    "search".into(),
+                    vec![json!({"title": "Getting started", "words": 2})],
+                )]),
             },
             hook_document_params: HookDocumentParams {
                 hook: "toc".into(),
@@ -416,9 +480,9 @@ impl Messages {
                     ("toc".into(), json!([{"id": "getting-started", "level": 1}])),
                     ("draft".into(), json!(null)),
                 ])),
-                exports: BTreeMap::from([(
+                entries: BTreeMap::from([(
                     "headings".into(),
-                    json!([{"id": "getting-started", "level": 1}]),
+                    vec![json!({"id": "getting-started", "level": 1})],
                 )]),
                 diagnostics: vec![warning.clone()],
                 dependencies: vec![],
@@ -427,7 +491,10 @@ impl Messages {
                 hook: "index".into(),
             },
             hook_project_result: HookProjectResult {
-                exports: BTreeMap::new(),
+                entries: BTreeMap::from([(
+                    "files".into(),
+                    vec![json!({"path": "sitemap.xml", "content": {"stash": "sitemap.xml"}})],
+                )]),
                 documents: vec![{
                     let mut index = Document::new("genindex.md");
                     index.metadata.insert("nav_exclude".into(), json!(true));
@@ -441,16 +508,19 @@ impl Messages {
                     ];
                     index
                 }],
-                files: vec![OutputFile {
-                    path: "sitemap.xml".into(),
-                    output: b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n".to_vec(),
-                }],
                 diagnostics: vec![],
                 dependencies: vec![],
             },
-            export_params: ExportParams {
+            collection_params: CollectionParams {
                 name: "headings".into(),
-                value: json!([{"id": "getting-started", "level": 1}]),
+                entries: vec![Entry {
+                    from: "transform-toc".into(),
+                    source: Some("guide.md".into()),
+                    value: json!({"id": "getting-started", "level": 1}),
+                }],
+            },
+            initialized: InitializedParams {
+                unread: vec!["html-assets".into()],
             },
             cancel: CancelParams { id: 42 },
             log: LogParams {

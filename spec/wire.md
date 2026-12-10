@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **release candidate, protocol version `1.0-rc.2`**. See
+Status: **release candidate, protocol version `1.0-rc.3`**. See
 [Versions](#versions) for what may still change.
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -15,15 +15,17 @@ A build parses source files into document trees, runs **hooks** over
 them, renders the trees into output files, and then runs the hooks that
 make files from every rendered page. A hook is something a plugin does
 during the build and declares at `initialize`: what it runs on, when,
-and what data it reads and writes. The host draws the build as a graph
-from those declarations and schedules it. A plugin is a program that
+and what data it reads and writes. Plugins share data through
+**collections**: named, shaped data that any hook may add entries to and
+any hook may read. The host draws the build as a graph from those
+declarations and schedules it. A plugin is a program that
 answers requests for any of these; the host discovers files, runs the
 build, and writes the output.
 
 ## Versions
 
 The protocol version is `MAJOR.MINOR`, with `-rc.N` appended for a release
-candidate (`1.0-rc.2`). The host and the plugin each state theirs in the
+candidate (`1.0-rc.3`). The host and the plugin each state theirs in the
 handshake; the host ends the session if they are not compatible:
 
 - Two release versions are compatible if their major versions are equal.
@@ -37,12 +39,21 @@ Within a major version, changes only add things older peers can ignore:
   a missing optional field as absent);
 - new optional capability fields, and new methods or notifications that are
   only sent to a peer that announced support for them;
-- new diagnostic codes, new log levels' meanings within the existing set.
+- new diagnostic codes, new log levels' meanings within the existing set;
+- new [generic types](#generic-types) for shapes (a host that does not
+  know a type in a declared shape ends the session at `initialize` with
+  an error naming it).
 
 These need a new major version: removing or renaming a method or field,
 changing a field's type or meaning, making an optional field required,
 and adding a node kind to the document tree (older plugins would fail to
 decode it; plugin-specific content uses `custom` nodes instead).
+
+`1.0-rc.3` replaced exports, the `pages` export, render `data` and
+`assemble` files with collections; added the `directive` and `role`
+node kinds and data items, parser built-ins, the stash and `initialized`
+params; made hook `reads` and `writes` required; and removed the `any`
+data item.
 
 The schemas and fixtures in this repository describe the version stated
 above.
@@ -143,7 +154,7 @@ without breaking older peers:
   optional field as absent and **ignore unknown fields**.
 - Enums without data are strings (`"warning"`). Document nodes are maps with
   a `"type"` field naming the node kind.
-- Binary data (render output, extra files) is MessagePack `bin`.
+- Binary data (render output, file bytes) is MessagePack `bin`.
 - MessagePack extension types are not used.
 
 ## Methods
@@ -155,11 +166,11 @@ Params and results are in `schema/protocol/<name>.params.json` and
 | Method | Kind | Direction | Params | Result |
 |---|---|---|---|---|
 | `initialize` | request | host -> plugin | `initialize.params` | `initialize.result` |
-| `initialized` | notification | host -> plugin | none | |
+| `initialized` | notification | host -> plugin | `initialized.params` | |
 | `parse` | request | host -> plugin | `parse.params` | `parse.result` |
 | `hook/document` | request | host -> plugin | `hook.document.params` | `hook.document.result` |
 | `hook/project` | request | host -> plugin | `hook.project.params` | `hook.project.result` |
-| `export` | request | host -> plugin | `export.params` | nil |
+| `collection` | request | host -> plugin | `collection.params` | nil |
 | `render` | request | host -> plugin | `render.params` | `render.result` |
 | `host/parse` | request | plugin -> host | `host.parse.params` | `host.parse.result` |
 | `shutdown` | request | host -> plugin | none | nil |
@@ -178,8 +189,8 @@ capability the plugin does not have is omitted:
 
 | Capability | Fields | Meaning |
 |---|---|---|
-| `parse` | `extensions` | File extensions (without the dot) the plugin parses. The first parser in config order that takes a file's extension (and whose `files` globs match) parses it. Files no parser takes are copied to the output. |
-| `render` | `formats` | Output formats (`"html"`). The first renderer renders every document in its first format. |
+| `parse` | `extensions`, `builtins` | File extensions (without the dot) the plugin parses. The first parser in config order that takes a file's extension (and whose `files` globs match) parses it. Files no parser takes are copied to the output. `builtins`: the directives and roles its format builds in; see [Definitions and overrides](#definitions-and-overrides). |
+| `render` | `formats`, `reads`, `writes` | Output formats (`"html"`). The first renderer renders every document in its first format. `reads` and `writes`: the collections it reads (complete before it renders) and writes entries to; collection items only. |
 | `hooks` | | The hooks the plugin runs; see [Hooks](#hooks). |
 | `max_concurrency` | | Most requests it handles at once. |
 | `cache` | | See [Caching](#caching). |
@@ -190,12 +201,15 @@ capability the plugin does not have is omitted:
 1. Host -> plugin request `initialize`, with the host's protocol version,
    the project (its name and version, its directory, the source
    directory, every source file),
-   the site (title, base URL) and `config` (see
-   [Configuration](#configuration)). The plugin answers with its protocol
-   version, name, version, capabilities and the `config_files` it read its
-   settings from. The host ends the connection if the versions are not
+   the site (title, base URL), `config` (see
+   [Configuration](#configuration)) and `stash`, the plugin's stash
+   directory (see [Files and the stash](#files-and-the-stash)). The
+   plugin answers with its protocol version, name, version, capabilities
+   and the `config_files` it read its settings from. The host ends the connection if the versions are not
    compatible.
-2. Host -> plugin notification `initialized`.
+2. Host -> plugin notification `initialized`, with `unread`: the
+   collections the plugin writes that no configured plugin reads (see
+   [Writes nobody reads](#writes-nobody-reads)).
 3. The build, in this order:
 
    1. `parse` for each file the plugin parses: its path (relative to the
@@ -210,14 +224,17 @@ capability the plugin does not have is omitted:
       again after a hook that writes links.
    4. Every `pending_reference` still in a document is replaced by its
       children (or by its `target` text when it has none), with a
-      `missing-reference` warning.
+      `missing-reference` warning. Then every `directive` and `role` node
+      still in a document is replaced by its children, with an
+      `unhandled-directive` or `unhandled-role` warning.
    5. `render` for each document, by the first plugin (in config order)
-      with render `formats`, in its first format.
-   6. The `assemble` hooks, which read the `pages` export: every page
-      rendered. They return files no single page makes, such as a
-      sitemap. The host writes every plugin's files; a file whose path
-      is not a safe relative path, or is taken (by a page, a copied file
-      or an earlier plugin's file), is dropped with an error diagnostic.
+      with render `formats`, in its first format. Its result may carry
+      entries for the collections the renderer writes.
+   6. The host writes the `pages` collection, then runs the `assemble`
+      hooks, which read it: project files made from every rendered page,
+      such as a sitemap.
+   7. The host writes every entry of the `files` collection to the
+      output (see [Files and the stash](#files-and-the-stash)).
 
    The plugin may send `log`, `progress` and `diagnostics` notifications at
    any time. While it handles a phase request it may send `host/parse`
@@ -252,8 +269,8 @@ Each hook has:
 | `id` | yes | Unique within the plugin, e.g. `"toc"`. Referenced as `<plugin name>/<id>`; requests name the hook by `id` alone. |
 | `scope` | yes | `"document"`: called once per document. `"project"`: called once, after everything it reads is complete. A host that does not know a scope ends the session at `initialize`. |
 | `stage` | yes | One of the stages below. |
-| `reads` | no | Data items. Omitted means `[{"any": {}}]`. |
-| `writes` | no | Data items. Omitted means `[{"any": {}}]`. |
+| `reads` | yes | Data items; `[]` for none. |
+| `writes` | yes | Data items; `[]` for none. Names every node kind, directive, role, metadata key and collection the hook changes **or produces**. |
 | `before`, `after` | no | Hook references (`"<plugin>/<id>"`) or `"<plugin>/*"`. A reference to a plugin that is not configured is ignored; one naming a hook a configured plugin does not have is ignored with a warning. |
 
 The plugin name in a reference is the plugin's own name (`plugin.name` in
@@ -267,28 +284,38 @@ A data item is a one-key map:
 
 | Item | Wire | Example |
 |---|---|---|
-| Node kind | `{"node": "<kind>"}` | `{"node": "section"}`, `{"node": "custom:mermaid"}` |
+| Node kind | `{"node": "<kind>"}` | `{"node": "section"}`, `{"node": "custom:mermaid"}`, `{"node": "*"}` |
+| Directive | `{"directive": "<name>"}` | `{"directive": "note"}` |
+| Role | `{"role": "<name>"}` | `{"role": "py:func"}`, `{"role": "py:*"}` |
 | Metadata key | `{"metadata": "<key>"}` | `{"metadata": "toc"}` |
-| Export | `{"export": "<name>"}` | `{"export": "py-objects"}` |
+| Collection | `{"collection": {"name": "<name>", "shape": <shape>}}` | `{"collection": {"name": "html-assets", "shape": {"record": {"path": "output-path", "kind": {"enum": ["css", "js"]}}}}}` |
 | Document set | `{"documents": {}}` | written by a hook that generates documents |
-| Everything | `{"any": {}}` | see [Undeclared](#undeclared) |
 
 Node kinds are named as in the document tree (`"heading"`,
-`"custom:<kind>"`). An **export** is named data a hook produces for other
-hooks, of its own plugin or others: an inventory of objects, a set of
-labels. Export names are non-empty, made of ASCII letters, digits, `-`,
-`_` and `.`, and global to the project. The host provides one export of
-its own, `pages` (see Stages); no hook may write it, and only `assemble`
-hooks may read it.
+`"custom:<kind>"`). A directive item names `directive` nodes of that
+name, a role item `role` nodes of that name; `{"role": "<domain>:*"}`
+names every role of a domain. Node kinds, directives and roles are
+matched by **kind**: the node's `type`, `custom:<kind>`,
+`directive:<name>` or `role:<name>`, so the directive `note`, the role
+`note` and the node kind `custom:note` never collide.
 
-Which documents a document hook is sent: those containing a node kind
-named in its `reads` (as the document is when the hook's turn comes), or
-every document if its `reads` names no node kind. `any` does not count as
-naming one, so `[{"any": {}}, {"node": "heading"}]` relates the hook to
-everything but is only sent documents with a heading.
+`*` is reserved in node items: `{"node": "*"}` names every known
+document-tree node, that is every core kind, every defined custom kind,
+and `directive` and `role` nodes of any name. It is for hooks that
+expand their own placeholders into content of any kind, such as a parsed
+doc comment, which can hold other plugins' directives and roles. It
+covers no key of a document's `metadata` map, no collection and not the
+document set; a hook that also writes those names them. A hook writing
+`{"node": "*"}` is related to every hook that reads or writes a node, so
+it runs one at a time with them in its stage: slow, never mis-ordered.
+`*` alone is not a role name.
 
-Exports are delivered (see Running the graph) only when named in `reads`;
-`any` alone delivers none.
+Which documents a document hook is sent: those containing a node that
+a node, directive or role item in its `reads` names (as the document is
+when the hook's turn comes), or every document if its `reads` names
+none. `{"node": "*"}` does not narrow the documents a hook is sent.
+
+Collections are described under [Collections](#collections).
 
 ### Stages
 
@@ -301,21 +328,27 @@ In order:
 | `decorate` | yes | Presentation derived from the finished tree: toc, nav, highlighting. |
 | `assemble` | no, after render | Project files made from every rendered page: a sitemap, a search index. |
 
-`assemble` hooks have `project` scope only and read the `pages` export:
-a list with one entry per rendered page: the parsed documents in their
-existing order, then the generated ones, in the order of the hooks that
-generated them (and, within one hook, the order it returned them). Each
-is a map `{source, path, metadata, data?}` (`path` is relative to the output
-directory; `data` is what the page's `render` result carried, if any: a
-value of any shape, such as the page's entry in a search index). The host keeps a page's `data` with its
-cached `render` result, so a page that is not rendered again still has
-it. A renderer that wants a site-wide file declares an `assemble` hook.
+`assemble` hooks have `project` scope only. They read the `pages`
+collection, which the host writes after render: one entry per rendered
+page, the parsed documents in their existing order, then the generated
+ones, in the order of the hooks that generated them (and, within one
+hook, the order it returned them). Its shape is `{"record": {"source":
+"source", "path": "output-path", "metadata": {"map": "any"}}}` (`path`
+is relative to the output directory). A renderer that wants per-page
+data for a site-wide file writes its own collection from `render` (a
+search index's record for the page, say), and an `assemble` hook reads
+it.
+
+`assemble` stays the stage for project files made from every rendered
+page; it is not the only place files come from (see
+[Files and the stash](#files-and-the-stash)).
 
 ### Ordering rules
 
 Two hooks are **related** if one writes a data item the other reads or
-writes (`any` overlaps everything), or a `before` / `after` names one
-from the other. Unrelated hooks are not ordered: they may run at once,
+writes (`{"node": "*"}` overlaps every node, directive and role item; a
+role pattern overlaps the roles of its domain), or a `before` / `after`
+names one from the other. Unrelated hooks are not ordered: they may run at once,
 though never two on one document (see Running the graph).
 
 Related hooks are ordered by, in turn:
@@ -325,11 +358,11 @@ Related hooks are ordered by, in turn:
 3. **Data flow**: a writer before a reader of the same item, when the
    flow goes one way only. When each writes something the other reads
    (two hooks that both rewrite `section`, say), this rule does not
-   decide. Pairs whose one-way flow includes an export are ordered
+   decide. Pairs whose one-way flow includes a collection are ordered
    first, then the other pairs; each order also orders the pairs it
-   implies, so an export's writer and reader are never put in the wrong
-   order by a node or metadata flow that runs the other way through a
-   third hook.
+   implies, so a collection's writer and reader are never put in the
+   wrong order by a node or metadata flow that runs the other way through
+   a third hook.
 4. **Config order** of their plugins, then the plugin's own order of its
    hooks.
 
@@ -339,28 +372,147 @@ These are startup errors, naming the hooks involved:
 - a `before` / `after` that contradicts stage order (a `decorate` hook
   `before` a `structure` hook);
 - a cycle among `before` / `after`;
-- a hook that reads an export ordered before a hook that writes it (an
-  export is only read once complete);
-- an export declared as written both by document hooks and by a project
-  hook, or by two project hooks (its shape would be ambiguous);
-- a hook that writes `pages`, or reads it outside `assemble`.
+- a hook that reads a collection ordered before a hook that writes it (a
+  collection is only read once complete);
+- a renderer that reads a collection an `assemble` hook writes;
+- a hook or renderer that writes `pages`, a hook that reads it outside
+  `assemble`, or one that reads `files`;
+- a writer's shape that does not provide a reader's (see
+  [Shapes](#shapes)).
 
 Across stages a reader may come before a writer of a node kind or
 metadata key; it then sees the tree as it was before the write.
 
 The resulting order is fixed at startup, so it never depends on timing.
 
-### Undeclared
+### Collections
 
-A hook with no `reads` / `writes` reads and writes `any`: it is related
-to every hook that reads or writes anything, so it runs after those of
-earlier stages, before those of later ones, and one at a time with those
-of its own stage, ordered by the usual rules. Slow, never mis-ordered.
+A **collection** is named data with a declared shape that any hook (and
+any renderer) may write entries to and any may read. Collection names
+are non-empty, made of ASCII letters, digits, `-`, `_` and `.`, and
+global to the project. `pages` and `files` are the host's (below).
 
-Writing `any` covers every node kind, metadata key and the document
-set, but no export: a hook writes an export only if it names it in
-`writes`. An export result from a hook that does not name the export is
-ignored, and readers of an export no hook writes get `{}`.
+- **Entries.** A hook or render result carries `entries`: a map from
+  collection name to a list of entries. Document hooks and project hooks
+  may both write to one collection. The host wraps each entry as
+  `{from, source?, value}`: `from` is the writing plugin's name (as in
+  its `initialize` result), `source` the document a document hook or a
+  render was called on. A plugin cannot set either.
+- **Order.** A collection's entries are ordered by the graph order of
+  their writing hooks (renderers after every hook before render), then
+  document source order, then their order in the result. Its value never
+  depends on timing.
+- **Completeness.** A collection is complete when every hook writing it
+  is done (and, for one a renderer writes, every page is rendered).
+- **Delivery.** Before a plugin's first hook (or render) that reads a
+  collection runs, the host sends it once, with the request `collection`
+  (`{name, entries}`), each entry reduced to the reader's shape (see
+  [Shapes](#shapes)). The plugin keeps it for its hooks; hook requests
+  do not carry collections. A collection nobody writes is sent as `[]`.
+- **Host collections.** The host writes `pages` (see
+  [Stages](#stages)) and reads `files` (see
+  [Files and the stash](#files-and-the-stash)). No hook writes `pages`,
+  and `files` always counts as read.
+- **Renderers** read collections complete before they render.
+- **Caching.** A hook's cache key covers a digest of each collection it
+  reads (see [Caching](#caching)).
+
+#### Shapes
+
+Every collection item in `reads` or `writes` carries a `shape`, built
+from the [generic types](#generic-types). A reader's shape is what it
+requires; a writer's is what it provides. At startup, for each reader
+and each writer of a collection, the host checks that the writer's shape
+provides the reader's:
+
+- every field the reader requires is in the writer's shape, with a
+  compatible type: equal, an `integer` for a `float`, or for an `enum` a
+  subset of the reader's values; `list`, `map` and `record` compare
+  element-wise;
+- a field the reader marks optional may be missing from the writer;
+- a field the writer marks optional is not compatible with one the
+  reader requires;
+- a reader's `any` accepts any writer type; a writer's `any` provides
+  only a reader's `any`.
+
+A mismatch is a startup error naming both plugins and the field. Writers
+need not match each other. Before delivery, the host drops the record
+fields a reader's shape does not name, at every level, so each reader
+gets exactly its shape: render-html can read `{path, kind}` from
+`html-assets` while a writer also sends `order` for another reader.
+
+The host checks each entry a hook writes against that hook's declared
+shape; an entry that does not fit is dropped with a warning naming the
+hook (code `entry-shape`).
+
+No shared code is needed: each plugin declares its own type, and the
+host compares structure. `lsdocs shapes` prints every configured
+plugin's collections, readers, writers and shapes.
+
+#### Writes nobody reads
+
+- **At startup**, the host warns once for each collection that has
+  writers but no reader: "icons writes `html-assets`, which no
+  configured plugin reads; its entries are dropped". Those entries are
+  then dropped without further warnings.
+- **The host tells each plugin what goes unread**: the collections it
+  writes that nobody reads, in the `unread` field of the `initialized`
+  notification, so it can skip that work: an icon plugin with only a PDF renderer configured builds
+  no CSS.
+- **An entry for a collection the hook did not declare** in `writes` is
+  dropped with a warning naming the hook (code `undeclared-entry`).
+- A reader of a collection nobody writes gets an empty list, with no
+  warning: optional inputs are normal.
+
+### Generic types
+
+The protocol defines the types shapes are built from, not collections. A
+shape is a string naming a type, or a one-key map:
+
+| Type | Wire | Meaning, and what the host does with it |
+|---|---|---|
+| scalars | `"string"`, `"integer"`, `"float"`, `"boolean"` | A `float` value may be an integer. |
+| `any` | `"any"` | Any value. The host checks nothing inside it. For data the user defines, such as a page's front matter (`{"map": "any"}`), not as a way around typing. |
+| list | `{"list": <shape>}` | |
+| map | `{"map": <shape>}` | String keys. |
+| record | `{"record": {"<field>": <shape>, ...}}` | Fields; `{"optional": <shape>}` marks one optional, which a value may leave out or set to `nil`. A value may have fields its shape does not name. |
+| enum | `{"enum": ["css", "js"]}` | One of these strings. |
+| `file` | `"file"` | `{"stash": "<path>"}`, a file in the writer's stash, or `{"bytes": <bin>}`. The host digests it for the cache keys of the hooks that read it. |
+| `output-path` | `"output-path"` | A safe relative path in the output: `/`-separated, with no empty, `.` or `..` segment, no `\` and no `:`. |
+| `source` | `"source"` | A document's source path. |
+| `target` | `"target"` | Where a link goes, as a `link`'s `target`: `document` and/or `anchor`, a `label`, or an external `url`. Each renderer turns it into its own link. |
+| `inline`, `blocks` | `"inline"`, `"blocks"` | Document-tree content: a list of nodes, such as a title with markup. |
+
+### Files and the stash
+
+The host reads the collection `files`, of shape `{"record": {"path":
+"output-path", "content": "file"}}`. Any hook in any stage, or a
+renderer, may write to it. At the end of the build the host writes every
+entry to the output. Two entries for one path, or an entry for a path a
+page or a copied file takes, is an error naming both writers (code
+`output-path-clash`), and the build fails.
+
+Each plugin has a **stash**: a directory of its own for files it makes
+during the build, its absolute path sent in `initialize` (`stash`). The
+host keeps it between builds, under its build cache
+(`.lsdocs-cache/stash/<plugin>/`), so a cached result that names a file
+in it still finds the file; a clean build empties it. A plugin writes
+only to its own stash. A `file` value a plugin writes is
+`{"stash": "<path>"}`, relative to its stash with `/` separators, or
+`{"bytes": <bin>}`. In what a reader gets, the host makes a stash path
+absolute, so a plugin may read any `file` it is given.
+
+For example, inline icons, end to end: icon-set plugins write entries
+`{name, file, license}` to a collection `icons`, the SVGs as files in
+their stash; a plugin defining the `icon` role reads `{"role": "icon"}`
+and `icons` in a `resolve` hook, replaces each role with a `custom:icon`
+node and writes a `used-icons` entry per document; its `decorate`
+project hook reads `used-icons` and `icons`, writes one CSS file to its
+stash, and writes `files` (`_assets/icons.css`) and `html-assets`
+(`{path: "_assets/icons.css", kind: "css"}`); render-html reads
+`html-assets` and links the file from every page. Every step is
+declared, so the graph orders all of it, and none of it waits on
+`assemble`.
 
 ### Running the graph
 
@@ -371,18 +523,12 @@ ignored, and readers of an export no hook writes get `{}`.
 - **Project hooks are the barriers,** and only for what depends on them.
   A project hook runs once every hook writing what it reads is complete
   for every document. Only hooks related to it wait for it.
-- **Exports.** A document hook that writes an export returns a value per
-  document; the host merges them into a map from document source to
-  value. A project hook that writes an export returns the whole value.
-  An export is complete when every hook writing it is done.
-- **Delivering exports.** Before a plugin's first hook that reads an
-  export runs, the host sends it the export once, with the request
-  `export`. The plugin keeps it for its hooks; hook requests do not
-  carry export values.
+- **Collections.** A collection is complete, and is delivered, as
+  described under [Collections](#collections).
 - **Same document, unrelated hooks.** Two unrelated document hooks may
   run in either order on a document. The host runs one hook at a time on
   a document, and a later unrelated hook may pass an earlier one that is
-  waiting for a project hook or an export. The output does not depend on
+  waiting for a project hook or a collection. The output does not depend on
   this, as long as the declarations are accurate. Accuracy is the plugin
   author's responsibility. Related hooks always run in graph order.
 - **Generated documents.** A project hook that writes `documents`
@@ -396,16 +542,17 @@ ignored, and readers of an export no hook writes get `{}`.
   A generated document whose path is taken (or not a safe relative
   path) is an error.
 - **Normalization.** Link targets are set again after a hook that writes
-  `{"node": "link"}` (or `any`), not after every hook.
-- **Missing references** are reported after the last hook before render.
+  `{"node": "link"}` (or `{"node": "*"}`), not after every hook.
+- **Missing references** and unhandled `directive` and `role` nodes are
+  reported after the last hook before render.
 - **Determinism.** Results and diagnostics are gathered in graph order,
   then source order.
 
 For example, a navigation plugin declares three hooks: `nav/entries`
 (document, `decorate`; reads `node:section` and `metadata:title`, writes
-`export:nav-entries`), `nav/tree` (project; reads `export:nav-entries`,
-writes `export:nav-tree`) and `nav/apply` (document; reads
-`export:nav-tree`, writes `metadata:nav`). `nav/entries` runs on each
+the collection `nav-entries`), `nav/tree` (project; reads `nav-entries`,
+writes `nav-tree`) and `nav/apply` (document; reads `nav-tree`, writes
+`metadata:nav`). `nav/entries` runs on each
 document as soon as that document is through the hooks before it;
 `nav/tree` waits for every document's entry; `nav/apply` waits for
 `nav/tree`. Hooks unrelated to the nav never wait for any of it.
@@ -414,23 +561,24 @@ document as soon as that document is through the hooks before it;
 
 | Method | Params | Result |
 |---|---|---|
-| `hook/document` | `{hook, document}` | `{document?, metadata?, exports?, diagnostics, dependencies}` |
-| `hook/project` | `{hook}` | `{exports?, documents?, files?, diagnostics, dependencies}` |
-| `export` | `{name, value}` | nil |
+| `hook/document` | `{hook, document}` | `{document?, metadata?, entries?, diagnostics, dependencies}` |
+| `hook/project` | `{hook}` | `{entries?, documents?, diagnostics, dependencies}` |
+| `collection` | `{name, entries: [{from, source?, value}]}` | nil |
 
-- `hook/document` result: `document` when the hook writes a node kind (or
-  `any`), the whole document as changed; otherwise `metadata`, a patch
-  merged into the document's metadata, where a key set to `null` is
-  removed. If a result has both, the host takes the document and then
-  applies the metadata patch on top; `exports`, a map from export name to this document's value.
-- `hook/project` result: `exports`, a map from export name to its whole
-  value; `documents`, the generated ones; `files` only in `assemble`
-  (output files). Files are merged with the renderer's first, then in
-  config order; a path already taken is dropped with an error.
+- `hook/document` result: `document` when the hook writes a node kind,
+  directive or role, the whole document as changed; otherwise
+  `metadata`, a patch merged into the document's metadata, where a key
+  set to `null` is removed. If a result has both, the host takes the
+  document and then applies the metadata patch on top.
+- `entries` (both): a map from collection name to the entries this call
+  adds.
+- `hook/project` result: `documents`, the generated ones.
 - `diagnostics` and `dependencies` are as in `parse`.
-- The host does not check that a result stays within the hook's declared
-  `writes`. Declarations are input to the scheduler; their accuracy is
-  the plugin's responsibility.
+- Any hook may change any node, core kinds included, if it declares it.
+  The host does not check that a document or metadata change stays
+  within the hook's declared `writes`: declarations are input to the
+  scheduler, and their accuracy is the plugin's responsibility. Entries
+  are checked (see [Writes nobody reads](#writes-nobody-reads)).
 
 ## Document shape
 
@@ -460,10 +608,13 @@ hook or renderer works with any parser:
 - Common constructs have core kinds: `admonition`, `definition_list`
   (`definition_term` and `definition_description` children),
   `footnote_reference` / `footnote_definition`, `math`, `figure` (with an
-  optional `caption` last), and `anchor` (an id with no content). Anything
-  else is `custom` with a plugin-defined `kind`.
-- A `link` to something in the project may carry a `target`: `document`
-  (source path) and/or `anchor`, or an unresolved `label`. Renderers use the
+  optional `caption` last), and `anchor` (an id with no content).
+  Directives and roles in the source are `directive` and `role` nodes
+  (see [Syntax extensions](#syntax-extensions)). Anything else is
+  `custom` with a plugin-defined `kind`; `custom` is only for nodes
+  plugins make.
+- A `link` to something may carry a `target`: `document` (source path)
+  and/or `anchor`, an unresolved `label`, or an external `url`. Renderers use the
   target, not the `url`, to build the output link.
 - A `pending_reference` is a cross-reference by name (a role such as
   `py:func` or `ref`: its `domain`, `role` and `target`) that a plugin's
@@ -473,7 +624,10 @@ hook or renderer works with any parser:
   `target`). An `object_target` marks where a named object is defined
   (`domain`, `kind`, `name`, the anchor `id`), for resolvers and
   inventories to find. References left unresolved are reported after
-  the hooks (see [Lifecycle](#lifecycle)).
+  the hooks (see [Lifecycle](#lifecycle)). A role's definer turns its
+  role into a `pending_reference`; a resolver plugin (lsdocs'
+  transform-links) resolves them against the link targets other plugins
+  give it in a collection.
 - `span`s are byte offsets into the document's source text, `end`
   exclusive.
 
@@ -511,10 +665,11 @@ documents.
 
 Directives and roles (Sphinx's `versionadded`, `ref`, ...) are syntax:
 only a parser can find them. Their meaning belongs to a plugin's hooks. A
-plugin defines the ones it handles in its `defines` capability (see
-[Definitions and overrides](#definitions-and-overrides)); the host merges
-every plugin's definitions and sends the result to parsers in each
-`parse` request's `syntax` field. A parser that supports syntax
+parser declares the ones its format builds in (`builtins` in its `parse`
+capability); a plugin defines the ones it handles in its `defines`
+capability (see [Definitions and overrides](#definitions-and-overrides)).
+The host settles every name and sends the plugin definitions to parsers
+in each `parse` request's `syntax` field. A parser that supports syntax
 extensions reads them with its format's syntax and makes the nodes below,
 which the defining plugin's hooks handle. A parser that does not ignores
 the field.
@@ -535,20 +690,25 @@ A role declaration has only a `name`. A name `<domain>:*` (e.g.
 that no plugin defines by name; a role defined by name wins over a
 pattern. The node's `name` is then the role as written.
 
-What parsers make:
+What parsers make for a directive or role a plugin defines, or that no
+one defines:
 
-- A directive is a `custom` node whose `kind` is its name, with the
-  attributes `argument` (the arguments as one string, if any), `options`
-  (a map from name to value: `true` for a flag, else the text) and, for
-  text content, `content` (the text, without the trailing newline). Its
-  children are its parsed content; for an inline argument, the first child
-  is a `custom` node of kind `directive_argument` holding the parsed
-  argument. Problems (an unknown option, a missing argument, content where
-  none is allowed) are warnings; the reStructuredText parser reports them
-  as docutils does.
-- A role is a `custom` node of kind `role` with the attributes `name` and
-  `text` (backslash escapes removed), and the text as its one `text`
-  child, so plain-text views of it (titles, ids) are right.
+- A directive is a `directive` node with its `name`, `argument` (the
+  arguments as one string, if any), `options` (a map from name to value:
+  `true` for a flag, else the text) and, for text content, `content` (the
+  text, without the trailing newline). Its children are its parsed
+  content; for an inline argument, the first child is a `custom` node of
+  kind `directive_argument` holding the parsed argument. Problems (an
+  unknown option, a missing argument, content where none is allowed) are
+  warnings; the reStructuredText parser reports them as docutils does.
+- A role is a `role` node with its `name`, its `text` (backslash escapes
+  removed), and the text as its one `text` child, so plain-text views of
+  it (titles, ids) are right.
+
+A built-in that no plugin overrides is made as the parser's format makes
+it, from core node kinds (`note` makes an `admonition`). A plugin that
+changes how notes look reads `admonition`; it does not override the
+directive. Overriding is for changing what the syntax means.
 
 The syntax per format: in reStructuredText, `.. name:: argument`, option
 field lines and indented content, and `` :name:`text` ``. In Markdown,
@@ -556,8 +716,9 @@ MyST's: a fenced block whose info string starts with `{name}` (the rest is
 the argument; leading `:name: value` lines or a `---` YAML block are
 options; the rest is content), and `` {name}`text` ``.
 
-A directive nobody defined stays a `custom` node of its name with
-`argument`, `options` and `content` as text, for a hook to find.
+A directive or role nobody defined is still a `directive` or `role` node
+of its name, for a hook to find; one left after the hooks is unwrapped
+with a warning (see [Lifecycle](#lifecycle)).
 
 Renderers draw a `custom` node they don't know as a container of its
 children; a `custom` node with the attribute `inline: true` is inline
@@ -584,27 +745,36 @@ A directive or role definition is its declaration map with an optional
 defaults to false and is omitted when false.
 
 Core node kinds are defined by the document tree schema, as if by the
-host.
+host. The host settles every name in this order:
 
-- Two definitions of one name, neither an override: **startup error**
-  naming both plugins.
-- An override replaces the definition it shadows. Among several overrides
-  of one name, the **last in config order wins**; the host logs the
-  winner at `info`.
-- The project can mark a definition as an override for a plugin that does
-  not, to settle a clash between plugins it cannot edit, with `overrides`
-  in the plugin's `[[plugins]]` entry (see
-  [Running a plugin](#running-a-plugin)):
+1. **Parser built-ins** are the base, whatever the parsers' place in
+   config order. Each parser's built-ins apply to the files it parses;
+   two parsers both building in `note` is not a clash.
+2. **Plugin definitions** apply in config order. A new name is simply
+   defined.
+3. **Redefining an earlier name** (a built-in, or a definition from a
+   plugin earlier in config order) takes `"override": true` on the
+   plugin's definition. Without it, a **startup error** names both
+   definitions.
+4. **Among overrides of one name, the last in config order wins.** The
+   host logs each replacement at `info`: "extras overrides `note` (rst
+   built-in)".
+5. **The project can force an override** with `overrides` in the
+   plugin's `[[plugins]]` entry (see [Running a plugin](#running-a-plugin)),
+   for a plugin it cannot edit:
 
-  ```toml
-  [[plugins]]
-  name = "my-admonitions"
-  builtin = "..."
-  overrides = [{ directive = "note" }, { node = "custom:admonition" }]
-  ```
+   ```toml
+   [[plugins]]
+   name = "my-admonitions"
+   builtin = "..."
+   overrides = [{ directive = "note" }, { node = "custom:admonition" }]
+   ```
 
-- A role defined by name wins over a `<domain>:*` pattern without being
-  an override; two patterns for one domain are a clash.
+An override replaces a built-in in every parser that has it. An
+`override: true` that replaces nothing has no effect. Custom node kinds
+in `defines.nodes` follow rules 2 to 5. A role defined by name wins over
+a `<domain>:*` pattern without being an override; two patterns for one
+domain are a clash.
 
 ## Diagnostics
 
@@ -675,8 +845,12 @@ without `cache` is never cached. Diagnostics in a cached result are
 reported again; notifications sent while producing it are not.
 
 The cache key of a `hook/document` result covers the document, the
-plugin's cache inputs above, and a digest of each export the hook reads.
-A `hook/project` result's key covers the exports it reads.
+plugin's cache inputs above, and a digest of each collection the hook
+reads, including the content of every `file` in it. A `hook/project`
+result's key covers the collections it reads, and a `render` result's
+key the collections the renderer reads. A cached result keeps its
+entries; files in a stash outlive the build, so a reused result that
+names one still finds it.
 
 Results of `parse`, `hook/document` and `hook/project` may list
 `dependencies`: files they depend on besides the request (included files, the source code of generated pages),
@@ -691,14 +865,15 @@ A parser plugin's session, with MessagePack values written as JSON (the
 `initialize` params are shortened):
 
 ```
-host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.2",
+host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.3",
           "host": {"name": "lsdocs", "version": "0.1.0"},
           "project": {"root": "/home/me/docs", "files": ["index.txt"]},
-          "config": {"dir": "/home/me/docs/.config", "name": "txt"}}]]
-plugin -> [1, 0, null, {"protocol_version": "1.0-rc.2",
+          "config": {"dir": "/home/me/docs/.config", "name": "txt"},
+          "stash": "/home/me/docs/.lsdocs-cache/stash/txt"}]]
+plugin -> [1, 0, null, {"protocol_version": "1.0-rc.3",
           "plugin": {"name": "parser-txt", "version": "1.0.0"},
           "capabilities": {"parse": {"extensions": ["txt"]}, "cache": ""}}]
-host -> [2, "initialized", []]
+host -> [2, "initialized", [{}]]
 host -> [0, 1, "parse", [{"source": "index.txt", "text": "Hello.\n"}]]
 plugin -> [1, 1, null, {"document": {"source": "index.txt", "children": [
           {"type": "paragraph", "span": {"start": 0, "end": 6},
@@ -708,15 +883,16 @@ plugin -> [1, 2, null, null]
 host -> [2, "exit", []]
 ```
 
-The notification `initialized` is the 3-element array
-`[2, "initialized", []]`, which is 15 bytes of MessagePack:
+The notification `initialized` with no unread collections is the
+3-element array `[2, "initialized", [{}]]`, which is 16 bytes of
+MessagePack:
 
 ```
-93 02 ab 69 6e 69 74 69 61 6c 69 7a 65 64 90
+93 02 ab 69 6e 69 74 69 61 6c 69 7a 65 64 91 80
 ```
 
 Framed, it is preceded by its length:
 
 ```
-00 00 00 0f  93 02 ab 69 6e 69 74 69 61 6c 69 7a 65 64 90
+00 00 00 10  93 02 ab 69 6e 69 74 69 61 6c 69 7a 65 64 91 80
 ```

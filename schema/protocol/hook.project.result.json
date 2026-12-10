@@ -25,16 +25,12 @@
         "$ref": "#/$defs/Document"
       }
     },
-    "exports": {
-      "description": "Values to export by name.",
+    "entries": {
+      "description": "Entries for the collections the hook writes.",
       "type": "object",
-      "additionalProperties": true
-    },
-    "files": {
-      "description": "Files for the host to write.",
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/OutputFile"
+      "additionalProperties": {
+        "type": "array",
+        "items": true
       }
     }
   },
@@ -370,6 +366,57 @@
         "message"
       ]
     },
+    "Directive": {
+      "description": "See [`Node::Directive`].",
+      "type": "object",
+      "properties": {
+        "argument": {
+          "description": "The text after the name on the directive's first line, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "children": {
+          "description": "The body parsed as nodes, for directives whose body is\nmarkup.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        "content": {
+          "description": "The directive's body as written, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The directive's name, e.g. `\"note\"` or `\"py:function\"`.\nSelected as `\"directive:<name>\"`.",
+          "type": "string"
+        },
+        "options": {
+          "description": "The directive's options: `true` for a flag, otherwise the\noption's text.",
+          "type": "object",
+          "additionalProperties": true
+        },
+        "span": {
+          "description": "Where this node came from in the source, if known.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
     "Document": {
       "description": "A parsed source document.",
       "type": "object",
@@ -698,6 +745,13 @@
         },
         "label": {
           "description": "A label naming the target, not yet resolved to a document and\nanchor.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "An external destination, e.g. an object documented on another\nsite. Renderers use it as the link's location.",
           "type": [
             "string",
             "null"
@@ -1243,6 +1297,34 @@
           ]
         },
         {
+          "description": "A directive as written in the source, e.g. `.. note::` in\nreStructuredText, left for the plugin that defines it.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "directive"
+            }
+          },
+          "$ref": "#/$defs/Directive",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "A role as written in the source, e.g. `` :py:func:`f` ``, left for\nthe plugin that defines it.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "role"
+            }
+          },
+          "$ref": "#/$defs/Role",
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "A node kind defined by a plugin rather than by lsdocs.",
           "type": "object",
           "properties": {
@@ -1302,30 +1384,6 @@
         "domain",
         "kind",
         "name"
-      ]
-    },
-    "OutputFile": {
-      "description": "A file for the host to write.",
-      "type": "object",
-      "properties": {
-        "output": {
-          "description": "The file's content. Sent as MessagePack `bin`.",
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0
-          }
-        },
-        "path": {
-          "description": "Path relative to the output directory, with `/` separators. It may\nnot leave the output directory or replace a rendered page.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "output"
       ]
     },
     "Paragraph": {
@@ -1438,6 +1496,43 @@
       "required": [
         "format",
         "value"
+      ]
+    },
+    "Role": {
+      "description": "See [`Node::Role`].",
+      "type": "object",
+      "properties": {
+        "children": {
+          "description": "The text parsed as inline nodes.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        "name": {
+          "description": "The role's name, e.g. `\"py:func\"`. Selected as\n`\"role:<name>\"`.",
+          "type": "string"
+        },
+        "span": {
+          "description": "Where this node came from in the source, if known.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "The role's text as written, e.g. `os.path.join` in\n`` :py:func:`os.path.join` ``.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "text"
       ]
     },
     "Section": {

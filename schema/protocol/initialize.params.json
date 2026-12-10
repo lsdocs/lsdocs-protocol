@@ -29,6 +29,11 @@
       "description": "The site the project renders to.",
       "$ref": "#/$defs/SiteInfo",
       "default": {}
+    },
+    "stash": {
+      "description": "Absolute path of the plugin's stash: a directory of its own for\nfiles it makes during the build, kept between builds. A `file`\nvalue naming `{\"stash\": \"<path>\"}` is relative to the writer's\nstash.",
+      "type": "string",
+      "default": ""
     }
   },
   "required": [
