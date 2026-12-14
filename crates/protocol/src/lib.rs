@@ -1051,7 +1051,7 @@ pub struct CollectionParams {
 }
 
 /// The collection the host writes after render, one entry per page
-/// ([`RenderedPage`]), read by `assemble` hooks.
+/// ([`RenderedPage`]), read by `index` and `audit` hooks.
 pub const PAGES: &str = "pages";
 
 /// The collection the host reads and writes to the output at the end of

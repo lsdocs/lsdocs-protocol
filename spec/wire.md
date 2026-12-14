@@ -341,6 +341,10 @@ says what work belongs in it; it does not limit what a hook may write.
 
 Generate pages in `draft`, or early in `edit` for a page made from
 other pages (an index page), so that `edit` resolves their references.
+A generated page walks only the document hooks its generator precedes:
+the barrier makes every later stage's hooks see it, but in its own stage
+only the hooks that read `documents` (or are ordered after the
+generator) do.
 
 `index` and `audit` hooks have `project` scope only. They read the `pages`
 collection, which the host writes after render: one entry per rendered

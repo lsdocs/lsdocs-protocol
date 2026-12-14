@@ -1,7 +1,9 @@
 # Proposal: collections, typed syntax nodes and definitions
 
 Status: implemented in protocol `1.0-rc.3`; `spec/wire.md` is
-authoritative, and this proposal is kept for its reasoning. This replaces an earlier draft framed
+authoritative, and this proposal is kept for its reasoning. It uses
+rc.3's stage names: `1.0-rc.4` renamed them, and `assemble` is now
+`index` (followed by `audit`). This replaces an earlier draft framed
 around ownership (never merged); the decisions from it that still hold
 are listed under [Kept](#kept).
 
