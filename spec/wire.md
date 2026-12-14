@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **release candidate, protocol version `1.0-rc.4`**. See
+Status: **release candidate, protocol version `1.0-rc.5`**. See
 [Versions](#versions) for what may still change.
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -25,7 +25,7 @@ build, and writes the output.
 ## Versions
 
 The protocol version is `MAJOR.MINOR`, with `-rc.N` appended for a release
-candidate (`1.0-rc.4`). The host and the plugin each state theirs in the
+candidate (`1.0-rc.5`). The host and the plugin each state theirs in the
 handshake; the host ends the session if they are not compatible:
 
 - Two release versions are compatible if their major versions are equal.
@@ -48,6 +48,10 @@ These need a new major version: removing or renaming a method or field,
 changing a field's type or meaning, making an optional field required,
 and adding a node kind to the document tree (older plugins would fail to
 decode it; plugin-specific content uses `custom` nodes instead).
+
+`1.0-rc.5` added the `generate` stage and the hook `priority`, which
+orders the hooks of a stage in place of data flow; it removed `before`
+and `after`, and `{"documents": {}}` in `reads`.
 
 `1.0-rc.4` renamed the stages (`structure`, `resolve`, `decorate` and
 `assemble` became `draft`, `edit`, `layout` and `index`), added `audit`,
@@ -222,7 +226,7 @@ capability the plugin does not have is omitted:
       plugin defined. The result is the document and any diagnostics.
    2. The host then normalizes every document (see
       [Document shape](#document-shape)).
-   3. The hooks of the stages `draft`, `edit` and `layout`, in
+   3. The hooks of the stages `generate`, `draft`, `edit` and `layout`, in
       the order of the build graph and as it allows in parallel, by
       `hook/document` and `hook/project` (see [Hooks](#hooks) and
       [Running the graph](#running-the-graph)). Link targets are set
@@ -272,17 +276,12 @@ Each hook has:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `id` | yes | Unique within the plugin, e.g. `"toc"`. Referenced as `<plugin name>/<id>`; requests name the hook by `id` alone. |
+| `id` | yes | Unique within the plugin, e.g. `"toc"`. Diagnostics name it `<plugin name>/<id>`; requests name the hook by `id` alone. |
 | `scope` | yes | `"document"`: called once per document. `"project"`: called once, after everything it reads is complete. A host that does not know a scope ends the session at `initialize`. |
 | `stage` | yes | One of the stages below. |
+| `priority` | no | An integer from 0 to 999, default 500: its order within its stage, lower first (see [Ordering](#ordering)). |
 | `reads` | yes | Data items; `[]` for none. |
 | `writes` | yes | Data items; `[]` for none. Names every node kind, directive, role, metadata key and collection the hook changes **or produces**. |
-| `before`, `after` | no | Hook references (`"<plugin>/<id>"`) or `"<plugin>/*"`. A reference to a plugin that is not configured is ignored; one naming a hook a configured plugin does not have is ignored with a warning. |
-
-The plugin name in a reference is the plugin's own name (`plugin.name` in
-its `initialize` result), not its name in `lsdocs.toml`, so references
-survive renaming in config. A reference matches every instance of that
-plugin.
 
 ### Data
 
@@ -295,7 +294,7 @@ A data item is a one-key map:
 | Role | `{"role": "<name>"}` | `{"role": "py:func"}`, `{"role": "py:*"}` |
 | Metadata key | `{"metadata": "<key>"}` | `{"metadata": "toc"}` |
 | Collection | `{"collection": {"name": "<name>", "shape": <shape>}}` | `{"collection": {"name": "html-assets", "shape": {"record": {"path": "output-path", "kind": {"enum": ["css", "js"]}}}}}` |
-| Document set | `{"documents": {}}` | written by a hook that generates documents |
+| Document set | `{"documents": {}}` | written by a hook that generates documents; never read |
 
 Node kinds are named as in the document tree (`"heading"`,
 `"custom:<kind>"`). A directive item names `directive` nodes of that
@@ -311,15 +310,15 @@ and `directive` and `role` nodes of any name. It is for hooks that
 expand their own placeholders into content of any kind, such as a parsed
 doc comment, which can hold other plugins' directives and roles. It
 covers no key of a document's `metadata` map, no collection and not the
-document set; a hook that also writes those names them. A hook writing
-`{"node": "*"}` is related to every hook that reads or writes a node, so
-it runs one at a time with them in its stage: slow, never mis-ordered.
+document set; a hook that also writes those names them.
 `*` alone is not a role name.
 
 Which documents a document hook is sent: those containing a node that
 a node, directive or role item in its `reads` names (as the document is
 when the hook's turn comes), or every document if its `reads` names
 none. `{"node": "*"}` does not narrow the documents a hook is sent.
+`reads` filters and keys the cache; it does not order hooks (see
+[Ordering](#ordering)).
 
 Collections are described under [Collections](#collections).
 
@@ -329,7 +328,8 @@ In order:
 
 | Stage | Before render | For |
 |---|---|---|
-| `draft` | yes | Bring in content: add documents, expand placeholders, sections, toctrees, numbering. |
+| `generate` | yes | Bring pages into being: from settings, environment conditions, files, or the source pages (scan them, then build pages from what they hold). |
+| `draft` | yes | Bring in content: expand placeholders, sections, toctrees, numbering. |
 | `edit` | yes | Check references and turn them into links; collect and use inventories. |
 | `layout` | yes | Presentation on the final tree: toc, nav, highlighting. |
 | `index` | no, after render | Project files that point into every rendered page: a sitemap, a search index, a feed. Like a book's index, compiled last from the finished pages; not to be confused with a plugin's own index collections. |
@@ -339,12 +339,16 @@ Every stage is a barrier. A hook of a stage runs only after every hook
 of every earlier stage has finished, on every document. A stage's name
 says what work belongs in it; it does not limit what a hook may write.
 
-Generate pages in `draft`, or early in `edit` for a page made from
-other pages (an index page), so that `edit` resolves their references.
-A generated page walks only the document hooks its generator precedes:
-the barrier makes every later stage's hooks see it, but in its own stage
-only the hooks that read `documents` (or are ordered after the
-generator) do.
+Generate pages in `generate`. Its document hooks see the pages that
+exist when they run: the source pages, and the pages generated at a lower
+priority in `generate`. Every hook from `draft` on sees every page
+generated there.
+
+A project hook of a later stage before render may still generate
+**late pages**, such as a glossary or general index built from
+everything. A late page goes through only the document hooks after its
+generator in its stage (in [Ordering](#ordering)), and every hook of the
+later stages.
 
 `index` and `audit` hooks have `project` scope only. They read the `pages`
 collection, which the host writes after render: one entry per rendered
@@ -361,48 +365,56 @@ it.
 page; it is not the only place files come from (see
 [Files and the stash](#files-and-the-stash)).
 
-### Ordering rules
+### Ordering
 
-Two hooks are **related** if one writes a data item the other reads or
-writes (`{"node": "*"}` overlaps every node, directive and role item; a
-role pattern overlaps the roles of its domain), or a `before` / `after`
-names one from the other. Unrelated hooks of one stage are not ordered: they may run at once,
-though never two on one document (see Running the graph).
+Hooks are ordered by, in turn:
 
-Related hooks are ordered by, in turn:
+1. **Stage**: an earlier stage first (see [Stages](#stages)).
+2. **Priority** within a stage: lower first.
+3. **Config order** of their plugins.
+4. The plugin's own **order of its hooks**.
 
-1. **Stage**: an earlier stage first, for every pair of hooks in
-   different stages, related or not (see [Stages](#stages)).
-2. **`before` / `after`**.
-3. **Data flow**: a writer before a reader of the same item, when the
-   flow goes one way only. When each writes something the other reads
-   (two hooks that both rewrite `section`, say), this rule does not
-   decide. Pairs whose one-way flow includes a collection are ordered
-   first, then the other pairs; each order also orders the pairs it
-   implies, so a collection's writer and reader are never put in the
-   wrong order by a node or metadata flow that runs the other way through
-   a third hook.
-4. **Config order** of their plugins, then the plugin's own order of its
-   hooks.
+Data flow does not order hooks: `reads` and `writes` decide which
+documents a hook is sent, its cache key, which collections it is sent
+and when a project hook may run (see [Running the graph](#running-the-graph)),
+never which of two hooks comes first. The order is fixed at startup, so
+it never depends on timing.
 
-A rule only applies where the earlier rules leave the pair unordered.
+Named priorities, as the SDKs spell them; the wire carries the number:
+
+| Name | Priority |
+|---|---|
+| `first` | 100 |
+| `early` | 300 |
+| `normal` | 500 |
+| `late` | 700 |
+| `last` | 900 |
+
+Conventions by stage:
+
+| Stage | `early` | `normal` | `late` and after |
+|---|---|---|---|
+| `generate` | inputs a generator needs (scanning the source pages) | generators | collectors of every generated page |
+| `draft` | | expanding placeholders | hooks that read what the expansions produced |
+| `edit` | rewriting content (roles and directives into nodes) | | reading final text (titles, headings, inventories), then resolving references against what was collected |
+| `layout` | | presentation | |
+
 These are startup errors, naming the hooks involved:
 
-- a `before` / `after` that contradicts stage order (a `layout` hook
-  `before` a `draft` hook);
-- a cycle among `before` / `after`;
+- a priority above 999;
+- a hook that reads `{"documents": {}}`;
 - a hook that reads a collection ordered before a hook that writes it (a
-  collection is only read once complete);
+  collection is only read once complete). In one stage, a reader at the
+  same priority as a writer of another plugin is an error too; within
+  one plugin, its order of hooks decides;
 - a renderer that reads a collection an `index` or `audit` hook writes;
 - a hook or renderer that writes `pages`, a hook that reads it outside
   `index` or `audit`, or one that reads `files`;
 - a writer's shape that does not provide a reader's (see
   [Shapes](#shapes)).
 
-Across stages a reader may come before a writer of a node kind or
-metadata key; it then sees the tree as it was before the write.
-
-The resulting order is fixed at startup, so it never depends on timing.
+A reader may come before a writer of a node kind or metadata key; it
+then sees the document as it was before the write.
 
 ### Collections
 
@@ -535,27 +547,22 @@ declared, so the graph orders all of it, and none of it waits on
 
 ### Running the graph
 
-- **Per document, no barrier.** Each document walks the document hooks in
-  graph order on its own. A document's next hook starts as soon as that
-  document's previous related hook is done, whatever other documents are
-  doing.
-- **Project hooks are the barriers,** and only for what depends on them.
-  A project hook runs once every hook writing what it reads is complete
-  for every document. Only hooks related to it wait for it.
+- **Per document, in order.** Each document walks the document hooks
+  of a stage in [order](#ordering), one at a time: a document's next
+  hook starts as soon as its previous one is done, whatever other
+  documents are doing.
+- **Project hooks** run once every hook before them that writes what
+  they read is done on every document (and every collection they read is
+  complete). A document hook after a project hook waits for it only if
+  it reads what the project hook writes; otherwise it may pass it.
 - **Collections.** A collection is complete, and is delivered, as
   described under [Collections](#collections).
-- **Same document, unrelated hooks.** Two unrelated document hooks may
-  run in either order on a document. The host runs one hook at a time on
-  a document, and a later unrelated hook may pass an earlier one that is
-  waiting for a project hook or a collection. The output does not depend on
-  this, as long as the declarations are accurate. Accuracy is the plugin
-  author's responsibility. Related hooks always run in graph order.
+- **Stages.** A stage's document hooks start on a document once every
+  document is done with every earlier stage (see [Stages](#stages)).
 - **Generated documents.** A project hook that writes `documents`
   returns new documents, each with a `source` path no other document
-  has. They join the set and go through the document hooks the generating
-  hook precedes, not every later hook; hooks that do not come after it
-  never see them. A hook that wants generated documents declares reads
-  `documents`. The host normalizes
+  has. They join the set and go through the document hooks after the
+  generating hook, and every later stage. The host normalizes
   them and sets `generated: true` in their `metadata` (replacing any
   value the hook gave), so renderers can tell they have no source file.
   A generated document whose path is taken (or not a safe relative
@@ -568,13 +575,15 @@ declared, so the graph orders all of it, and none of it waits on
   then source order.
 
 For example, a navigation plugin declares three hooks: `nav/entries`
-(document, `layout`; reads `node:section` and `metadata:title`, writes
-the collection `nav-entries`), `nav/tree` (project; reads `nav-entries`,
-writes `nav-tree`) and `nav/apply` (document; reads `nav-tree`, writes
+(document, `layout`, priority 500; reads `node:section` and
+`metadata:title`, writes the collection `nav-entries`), `nav/tree`
+(project, priority 600; reads `nav-entries`, writes `nav-tree`) and
+`nav/apply` (document, priority 700; reads `nav-tree`, writes
 `metadata:nav`). `nav/entries` runs on each
 document as soon as that document is through the hooks before it;
 `nav/tree` waits for every document's entry; `nav/apply` waits for
-`nav/tree`. Hooks unrelated to the nav never wait for any of it.
+`nav/tree`. Project hooks that read nothing the nav writes never wait
+for `nav/tree`, and document hooks that read nothing it writes may pass it.
 
 ### Requests
 
@@ -884,12 +893,12 @@ A parser plugin's session, with MessagePack values written as JSON (the
 `initialize` params are shortened):
 
 ```
-host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.4",
+host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.5",
           "host": {"name": "lsdocs", "version": "0.1.0"},
           "project": {"root": "/home/me/docs", "files": ["index.txt"]},
           "config": {"dir": "/home/me/docs/.config", "name": "txt"},
           "stash": "/home/me/docs/.lsdocs-cache/stash/txt"}]]
-plugin -> [1, 0, null, {"protocol_version": "1.0-rc.4",
+plugin -> [1, 0, null, {"protocol_version": "1.0-rc.5",
           "plugin": {"name": "parser-txt", "version": "1.0.0"},
           "capabilities": {"parse": {"extensions": ["txt"]}, "cache": ""}}]
 host -> [2, "initialized", [{}]]

@@ -1,5 +1,7 @@
 # Proposal: declared hooks and the build graph
 
+> Protocol `1.0-rc.5` supersedes the ordering rules here: hooks of a stage are ordered by `priority`, not data flow, and `before`/`after` are gone. See `docs/superpowers/specs/2026-12-14-stage-priorities-design.md` in lsdocs.
+
 Status: implemented in protocol `1.0-rc.2`. The design below is now
 specified in `spec/wire.md`, which is authoritative.
 

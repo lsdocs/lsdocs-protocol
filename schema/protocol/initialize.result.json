@@ -470,23 +470,16 @@
       "description": "A hook a plugin runs in the build graph.",
       "type": "object",
       "properties": {
-        "after": {
-          "description": "Hooks that must run before this one.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "before": {
-          "description": "Hooks that must run after this one.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "id": {
           "description": "The hook's id, unique within the plugin.",
           "type": "string"
+        },
+        "priority": {
+          "description": "Its order within its stage, from 0 to [`MAX_PRIORITY`]: lower runs\nfirst. Defaults to [`DEFAULT_PRIORITY`].",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
         },
         "reads": {
           "description": "What it reads.",
@@ -729,7 +722,12 @@
       "description": "The phase of the build a hook runs in; stages run in this order.",
       "oneOf": [
         {
-          "description": "Bring in content: add documents, expand placeholders, sections,\ntoctrees, numbering.",
+          "description": "Bring pages into being: from settings, environment conditions,\nfiles, or the source pages. Every later stage sees every page\ngenerated here.",
+          "type": "string",
+          "const": "generate"
+        },
+        {
+          "description": "Bring in content: expand placeholders, sections, toctrees,\nnumbering.",
           "type": "string",
           "const": "draft"
         },
