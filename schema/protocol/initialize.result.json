@@ -729,24 +729,29 @@
       "description": "The phase of the build a hook runs in; stages run in this order.",
       "oneOf": [
         {
-          "description": "Shapes the document tree.",
+          "description": "Bring in content: add documents, expand placeholders, sections,\ntoctrees, numbering.",
           "type": "string",
-          "const": "structure"
+          "const": "draft"
         },
         {
-          "description": "Resolves references and collects project data.",
+          "description": "Check references and turn them into links; collect and use\ninventories.",
           "type": "string",
-          "const": "resolve"
+          "const": "edit"
         },
         {
-          "description": "Adds to the resolved documents.",
+          "description": "Presentation on the final tree: toc, nav, highlighting.",
           "type": "string",
-          "const": "decorate"
+          "const": "layout"
         },
         {
-          "description": "Puts together what rendering needs.",
+          "description": "After render: project files that point into every rendered page\n(a sitemap, a search index).",
           "type": "string",
-          "const": "assemble"
+          "const": "index"
+        },
+        {
+          "description": "After `index`: checks on what goes out (warnings, stats, a report).",
+          "type": "string",
+          "const": "audit"
         }
       ]
     }

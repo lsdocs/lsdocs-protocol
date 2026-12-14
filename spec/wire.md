@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **release candidate, protocol version `1.0-rc.3`**. See
+Status: **release candidate, protocol version `1.0-rc.4`**. See
 [Versions](#versions) for what may still change.
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -25,7 +25,7 @@ build, and writes the output.
 ## Versions
 
 The protocol version is `MAJOR.MINOR`, with `-rc.N` appended for a release
-candidate (`1.0-rc.3`). The host and the plugin each state theirs in the
+candidate (`1.0-rc.4`). The host and the plugin each state theirs in the
 handshake; the host ends the session if they are not compatible:
 
 - Two release versions are compatible if their major versions are equal.
@@ -48,6 +48,11 @@ These need a new major version: removing or renaming a method or field,
 changing a field's type or meaning, making an optional field required,
 and adding a node kind to the document tree (older plugins would fail to
 decode it; plugin-specific content uses `custom` nodes instead).
+
+`1.0-rc.4` renamed the stages (`structure`, `resolve`, `decorate` and
+`assemble` became `draft`, `edit`, `layout` and `index`), added `audit`,
+and made every stage a barrier: stage order now applies to every pair
+of hooks.
 
 `1.0-rc.3` replaced exports, the `pages` export, render `data` and
 `assemble` files with collections; added the `directive` and `role`
@@ -217,7 +222,7 @@ capability the plugin does not have is omitted:
       plugin defined. The result is the document and any diagnostics.
    2. The host then normalizes every document (see
       [Document shape](#document-shape)).
-   3. The hooks of the stages `structure`, `resolve` and `decorate`, in
+   3. The hooks of the stages `draft`, `edit` and `layout`, in
       the order of the build graph and as it allows in parallel, by
       `hook/document` and `hook/project` (see [Hooks](#hooks) and
       [Running the graph](#running-the-graph)). Link targets are set
@@ -225,14 +230,15 @@ capability the plugin does not have is omitted:
    4. Every `pending_reference` still in a document is replaced by its
       children (or by its `target` text when it has none), with a
       `missing-reference` warning. Then every `directive` and `role` node
-      still in a document is replaced by its children, with an
-      `unhandled-directive` or `unhandled-role` warning.
+      still in a document is replaced by its children (kept as it is
+      when it has none), with an `unhandled-directive` or
+      `unhandled-role` warning.
    5. `render` for each document, by the first plugin (in config order)
       with render `formats`, in its first format. Its result may carry
       entries for the collections the renderer writes.
-   6. The host writes the `pages` collection, then runs the `assemble`
-      hooks, which read it: project files made from every rendered page,
-      such as a sitemap.
+   6. The host writes the `pages` collection, then runs the `index`
+      hooks, which read it: project files that point into every rendered
+      page, such as a sitemap. Then it runs the `audit` hooks.
    7. The host writes every entry of the `files` collection to the
       output (see [Files and the stash](#files-and-the-stash)).
 
@@ -323,12 +329,24 @@ In order:
 
 | Stage | Before render | For |
 |---|---|---|
-| `structure` | yes | Shape the tree and the document set: sections, toctrees, generated documents, numbering. |
-| `resolve` | yes | Turn references into links, collect and use inventories. |
-| `decorate` | yes | Presentation derived from the finished tree: toc, nav, highlighting. |
-| `assemble` | no, after render | Project files made from every rendered page: a sitemap, a search index. |
+| `draft` | yes | Bring in content: add documents, expand placeholders, sections, toctrees, numbering. |
+| `edit` | yes | Check references and turn them into links; collect and use inventories. |
+| `layout` | yes | Presentation on the final tree: toc, nav, highlighting. |
+| `index` | no, after render | Project files that point into every rendered page: a sitemap, a search index, a feed. Like a book's index, compiled last from the finished pages; not to be confused with a plugin's own index collections. |
+| `audit` | no, after `index` | Checks on what goes out: warnings, stats, a report. |
 
-`assemble` hooks have `project` scope only. They read the `pages`
+Every stage is a barrier. A hook of a stage runs only after every hook
+of every earlier stage has finished, on every document. A stage's name
+says what work belongs in it; it does not limit what a hook may write.
+
+Generate pages in `draft`, or early in `edit` for a page made from
+other pages (an index page), so that `edit` resolves their references.
+A generated page walks only the document hooks its generator precedes:
+the barrier makes every later stage's hooks see it, but in its own stage
+only the hooks that read `documents` (or are ordered after the
+generator) do.
+
+`index` and `audit` hooks have `project` scope only. They read the `pages`
 collection, which the host writes after render: one entry per rendered
 page, the parsed documents in their existing order, then the generated
 ones, in the order of the hooks that generated them (and, within one
@@ -336,10 +354,10 @@ hook, the order it returned them). Its shape is `{"record": {"source":
 "source", "path": "output-path", "metadata": {"map": "any"}}}` (`path`
 is relative to the output directory). A renderer that wants per-page
 data for a site-wide file writes its own collection from `render` (a
-search index's record for the page, say), and an `assemble` hook reads
+search index's record for the page, say), and an `index` hook reads
 it.
 
-`assemble` stays the stage for project files made from every rendered
+`index` stays the stage for project files made from every rendered
 page; it is not the only place files come from (see
 [Files and the stash](#files-and-the-stash)).
 
@@ -348,12 +366,13 @@ page; it is not the only place files come from (see
 Two hooks are **related** if one writes a data item the other reads or
 writes (`{"node": "*"}` overlaps every node, directive and role item; a
 role pattern overlaps the roles of its domain), or a `before` / `after`
-names one from the other. Unrelated hooks are not ordered: they may run at once,
+names one from the other. Unrelated hooks of one stage are not ordered: they may run at once,
 though never two on one document (see Running the graph).
 
 Related hooks are ordered by, in turn:
 
-1. **Stage**: an earlier stage first.
+1. **Stage**: an earlier stage first, for every pair of hooks in
+   different stages, related or not (see [Stages](#stages)).
 2. **`before` / `after`**.
 3. **Data flow**: a writer before a reader of the same item, when the
    flow goes one way only. When each writes something the other reads
@@ -369,14 +388,14 @@ Related hooks are ordered by, in turn:
 A rule only applies where the earlier rules leave the pair unordered.
 These are startup errors, naming the hooks involved:
 
-- a `before` / `after` that contradicts stage order (a `decorate` hook
-  `before` a `structure` hook);
+- a `before` / `after` that contradicts stage order (a `layout` hook
+  `before` a `draft` hook);
 - a cycle among `before` / `after`;
 - a hook that reads a collection ordered before a hook that writes it (a
   collection is only read once complete);
-- a renderer that reads a collection an `assemble` hook writes;
+- a renderer that reads a collection an `index` or `audit` hook writes;
 - a hook or renderer that writes `pages`, a hook that reads it outside
-  `assemble`, or one that reads `files`;
+  `index` or `audit`, or one that reads `files`;
 - a writer's shape that does not provide a reader's (see
   [Shapes](#shapes)).
 
@@ -505,14 +524,14 @@ absolute, so a plugin may read any `file` it is given.
 For example, inline icons, end to end: icon-set plugins write entries
 `{name, file, license}` to a collection `icons`, the SVGs as files in
 their stash; a plugin defining the `icon` role reads `{"role": "icon"}`
-and `icons` in a `resolve` hook, replaces each role with a `custom:icon`
-node and writes a `used-icons` entry per document; its `decorate`
+and `icons` in an `edit` hook, replaces each role with a `custom:icon`
+node and writes a `used-icons` entry per document; its `layout`
 project hook reads `used-icons` and `icons`, writes one CSS file to its
 stash, and writes `files` (`_assets/icons.css`) and `html-assets`
 (`{path: "_assets/icons.css", kind: "css"}`); render-html reads
 `html-assets` and links the file from every page. Every step is
 declared, so the graph orders all of it, and none of it waits on
-`assemble`.
+`index`.
 
 ### Running the graph
 
@@ -549,7 +568,7 @@ declared, so the graph orders all of it, and none of it waits on
   then source order.
 
 For example, a navigation plugin declares three hooks: `nav/entries`
-(document, `decorate`; reads `node:section` and `metadata:title`, writes
+(document, `layout`; reads `node:section` and `metadata:title`, writes
 the collection `nav-entries`), `nav/tree` (project; reads `nav-entries`,
 writes `nav-tree`) and `nav/apply` (document; reads `nav-tree`, writes
 `metadata:nav`). `nav/entries` runs on each
@@ -618,7 +637,7 @@ hook or renderer works with any parser:
   target, not the `url`, to build the output link.
 - A `pending_reference` is a cross-reference by name (a role such as
   `py:func` or `ref`: its `domain`, `role` and `target`) that a plugin's
-  `resolve` hook is expected to resolve, usually into a `link`.
+  `edit` hook is expected to resolve, usually into a `link`.
   Its children are what to show; when `explicit` is false the author gave
   no title, and a resolver may replace them (an empty list shows the
   `target`). An `object_target` marks where a named object is defined
@@ -865,12 +884,12 @@ A parser plugin's session, with MessagePack values written as JSON (the
 `initialize` params are shortened):
 
 ```
-host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.3",
+host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.4",
           "host": {"name": "lsdocs", "version": "0.1.0"},
           "project": {"root": "/home/me/docs", "files": ["index.txt"]},
           "config": {"dir": "/home/me/docs/.config", "name": "txt"},
           "stash": "/home/me/docs/.lsdocs-cache/stash/txt"}]]
-plugin -> [1, 0, null, {"protocol_version": "1.0-rc.3",
+plugin -> [1, 0, null, {"protocol_version": "1.0-rc.4",
           "plugin": {"name": "parser-txt", "version": "1.0.0"},
           "capabilities": {"parse": {"extensions": ["txt"]}, "cache": ""}}]
 host -> [2, "initialized", [{}]]

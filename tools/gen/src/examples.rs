@@ -382,7 +382,7 @@ impl Messages {
                         HookDecl {
                             id: "toc".into(),
                             scope: Scope::Document,
-                            stage: Stage::Decorate,
+                            stage: Stage::Layout,
                             reads: vec![
                                 Data::Node("section".into()),
                                 Data::Node("heading".into()),
@@ -395,7 +395,7 @@ impl Messages {
                         HookDecl {
                             id: "index".into(),
                             scope: Scope::Project,
-                            stage: Stage::Structure,
+                            stage: Stage::Draft,
                             reads: vec![],
                             writes: vec![Data::Documents(Empty {})],
                             before: vec![],
