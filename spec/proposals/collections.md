@@ -59,7 +59,7 @@ what when something goes wrong.
   blocks; plugins define collections.
 - Changing the scheduler's model (per-document pipelines, project hooks
   as barriers). Collections slot into it as exports do today.
-- Settling what each stage promises (see [Open](#open)).
+- Settling what each stage promises (answered: see [Earlier open questions, answered](#earlier-open-questions-answered)).
 
 ### Anti-goals
 
@@ -415,16 +415,12 @@ From the earlier draft, unchanged:
    lsdocs-transform-links#18, lsdocs-ext-ref#20, lsdocs-sphinx-addons#25,
    #26, lsdocs-extras#21): still open; typed roles remove the role cases.
    Revisit after this lands.
+5. *What each stage promises*: completion. Stages are barriers named
+   `draft`, `edit`, `layout`, `index` and `audit` (protocol 1.0-rc.4);
+   see lsdocs `docs/superpowers/specs/2026-12-14-stage-barriers-design.md`.
 
 ## Open
 
-- **What each stage promises.** Typed roles and collections may remove
-  most of the need (the two hooks writing `{"node": "*"}`, apidoc's and
-  sphinx-addons' `apply`, are expanders of their own placeholders;
-  apidoc is expected to move to explicit directives and settings for
-  injecting API docs). Related:
-  lsdocs-apidoc#20, #21, lsdocs-sphinx-addons#27, lsdocs/lsdocs#48.
-  Revisit after this lands.
 - **How render-html orders assets** it collects (an `order` field, or
   config order of the writers).
 

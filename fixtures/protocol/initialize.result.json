@@ -1,5 +1,5 @@
 {
-  "protocol_version": "1.0-rc.3",
+  "protocol_version": "1.0-rc.4",
   "plugin": {
     "name": "transform-toc",
     "version": "0.1.0"
@@ -48,7 +48,7 @@
       {
         "id": "toc",
         "scope": "document",
-        "stage": "decorate",
+        "stage": "layout",
         "reads": [
           {
             "node": "section"
@@ -69,7 +69,7 @@
       {
         "id": "index",
         "scope": "project",
-        "stage": "structure",
+        "stage": "draft",
         "reads": [],
         "writes": [
           {

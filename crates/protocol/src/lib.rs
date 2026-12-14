@@ -40,7 +40,7 @@ pub use shape::{CompoundShape, Field, NamedShape, Shape};
 /// Protocol version spoken by this crate: `MAJOR.MINOR`, with `-rc.N` for
 /// a release candidate. See [`compatible`] and "Versions" in
 /// `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "1.0-rc.3";
+pub const PROTOCOL_VERSION: &str = "1.0-rc.4";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk: the same
 /// major version, and, if either is a release candidate, the very same
@@ -562,14 +562,19 @@ pub enum Scope {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
-    /// Shapes the document tree.
-    Structure,
-    /// Resolves references and collects project data.
-    Resolve,
-    /// Adds to the resolved documents.
-    Decorate,
-    /// Puts together what rendering needs.
-    Assemble,
+    /// Bring in content: add documents, expand placeholders, sections,
+    /// toctrees, numbering.
+    Draft,
+    /// Check references and turn them into links; collect and use
+    /// inventories.
+    Edit,
+    /// Presentation on the final tree: toc, nav, highlighting.
+    Layout,
+    /// After render: project files that point into every rendered page
+    /// (a sitemap, a search index).
+    Index,
+    /// After `index`: checks on what goes out (warnings, stats, a report).
+    Audit,
 }
 
 /// A hook a plugin runs in the build graph.
@@ -1371,7 +1376,7 @@ mod tests {
             hooks: vec![HookDecl {
                 id: "toc".into(),
                 scope: Scope::Document,
-                stage: Stage::Decorate,
+                stage: Stage::Layout,
                 reads: vec![Data::Node("heading".into())],
                 writes: vec![],
                 before: vec![],
@@ -1466,10 +1471,10 @@ mod tests {
     #[test]
     fn hook_decl_requires_reads_and_writes() {
         let r: Result<HookDecl, _> = serde_json::from_value(serde_json::json!(
-            {"id": "x", "scope": "document", "stage": "resolve"}));
+            {"id": "x", "scope": "document", "stage": "edit"}));
         assert!(r.is_err());
         let h: HookDecl = serde_json::from_value(serde_json::json!(
-            {"id": "x", "scope": "document", "stage": "resolve", "reads": [], "writes": []}))
+            {"id": "x", "scope": "document", "stage": "edit", "reads": [], "writes": []}))
         .unwrap();
         assert!(h.reads.is_empty() && h.writes.is_empty());
         let json = serde_json::to_value(&h).unwrap();
@@ -1482,7 +1487,7 @@ mod tests {
         let h = HookDecl {
             id: "x".into(),
             scope: Scope::Document,
-            stage: Stage::Structure,
+            stage: Stage::Draft,
             reads: vec![
                 Data::Node("heading".into()),
                 Data::Directive("note".into()),
@@ -1519,8 +1524,31 @@ mod tests {
     }
 
     #[test]
-    fn version_is_rc3() {
-        assert_eq!(PROTOCOL_VERSION, "1.0-rc.3");
+    fn version_is_rc4() {
+        assert_eq!(PROTOCOL_VERSION, "1.0-rc.4");
+    }
+
+    #[test]
+    fn stage_wire_names_and_order() {
+        use Stage::*;
+        let names: Vec<String> = [Draft, Edit, Layout, Index, Audit]
+            .iter()
+            .map(|s| {
+                serde_json::to_value(s)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(names, ["draft", "edit", "layout", "index", "audit"]);
+        assert!(Draft < Edit && Edit < Layout && Layout < Index && Index < Audit);
+    }
+
+    #[test]
+    fn old_stage_name_is_rejected() {
+        let err = serde_json::from_value::<Stage>(serde_json::json!("structure")).unwrap_err();
+        assert!(err.to_string().contains("structure"));
     }
 
     #[test]
@@ -1549,17 +1577,8 @@ mod tests {
     #[test]
     fn unknown_scope_is_a_decode_error() {
         let r: Result<HookDecl, _> = serde_json::from_value(serde_json::json!(
-            {"id": "x", "scope": "workspace", "stage": "resolve"}));
+            {"id": "x", "scope": "workspace", "stage": "edit"}));
         assert!(r.is_err());
-    }
-
-    #[test]
-    fn stages_are_ordered() {
-        assert!(
-            Stage::Structure < Stage::Resolve
-                && Stage::Resolve < Stage::Decorate
-                && Stage::Decorate < Stage::Assemble
-        );
     }
 
     #[test]
@@ -1703,7 +1722,7 @@ mod tests {
     #[test]
     fn initialize_sends_the_stash() {
         let p: InitializeParams = serde_json::from_value(serde_json::json!({
-            "protocol_version": "1.0-rc.3",
+            "protocol_version": "1.0-rc.4",
             "host": {"name": "lsdocs", "version": "0"},
             "stash": "/p/.lsdocs-cache/stash/icons"}))
         .unwrap();
