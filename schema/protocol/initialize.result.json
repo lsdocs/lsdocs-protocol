@@ -96,6 +96,13 @@
           "format": "uint32",
           "minimum": 0
         },
+        "output_prefix": {
+          "description": "A folder (an output path) the whole build is written under, e.g.\na version. Prefixes of several plugins are joined in config order,\nthe first outermost.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "parse": {
           "description": "Present if the plugin handles [`request::Parse`].",
           "anyOf": [

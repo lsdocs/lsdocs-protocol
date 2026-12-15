@@ -4,11 +4,51 @@
   "description": "Parameters of [`notification::Initialized`].",
   "type": "object",
   "properties": {
+    "output_prefix": {
+      "description": "The whole output prefix (every declared prefix, joined in config\norder), when a plugin declared one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "site": {
+      "description": "The site as the build writes it, when a plugin declared an output\nprefix: `base_url` ends in the whole prefix and `/`. Plugins use\nit instead of the `initialize` one.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SiteInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "unread": {
       "description": "Collections the plugin writes that no configured plugin reads; the\nhost drops their entries, so the plugin may skip the work.",
       "type": "array",
       "items": {
         "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "SiteInfo": {
+      "description": "What the rendered site is, e.g. for building links.",
+      "type": "object",
+      "properties": {
+        "base_url": {
+          "description": "URL or path prefix the site is served from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "Site title.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     }
   }

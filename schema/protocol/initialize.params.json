@@ -93,6 +93,13 @@
             "null"
           ]
         },
+        "output_dir": {
+          "description": "Absolute path of the output directory: the site root, without any\nplugin's output prefix. Lets a plugin read what earlier builds left\nthere (a list of versions, say).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "root": {
           "description": "Absolute path of the project directory (where `lsdocs.toml` is).\nResolve relative paths from plugin settings against this, not the\nprocess's working directory: builtin plugins run inside the host.",
           "type": [
@@ -113,6 +120,17 @@
             "string",
             "null"
           ]
+        },
+        "versioning": {
+          "description": "A version request from the command line (`lsdocs build version`),\nfor whichever plugin builds versions; absent otherwise. The\nversion itself is [`ProjectInfo::version`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VersionRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -129,6 +147,36 @@
         },
         "title": {
           "description": "Site title.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "VersionRequest": {
+      "description": "What the command line asked of a versioned build, besides the version:\neach field is present only when given there, and replaces the\nversioning plugin's own setting.",
+      "type": "object",
+      "properties": {
+        "aliases": {
+          "description": "Names that point at this version, e.g. `[\"latest\"]`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "default": {
+          "description": "Whether the site root leads to this version.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "The version's label for readers.",
           "type": [
             "string",
             "null"

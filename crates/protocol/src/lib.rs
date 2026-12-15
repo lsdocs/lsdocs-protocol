@@ -40,7 +40,7 @@ pub use shape::{CompoundShape, Field, NamedShape, Shape};
 /// Protocol version spoken by this crate: `MAJOR.MINOR`, with `-rc.N` for
 /// a release candidate. See [`compatible`] and "Versions" in
 /// `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "1.0-rc.5";
+pub const PROTOCOL_VERSION: &str = "1.0-rc.6";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk: the same
 /// major version, and, if either is a release candidate, the very same
@@ -185,6 +185,16 @@ pub struct ProjectInfo {
     /// paths are relative to (e.g. for parsers that read included files).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_dir: Option<String>,
+    /// Absolute path of the output directory: the site root, without any
+    /// plugin's output prefix. Lets a plugin read what earlier builds left
+    /// there (a list of versions, say).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_dir: Option<String>,
+    /// A version request from the command line (`lsdocs build version`),
+    /// for whichever plugin builds versions; absent otherwise. The
+    /// version itself is [`ProjectInfo::version`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub versioning: Option<VersionRequest>,
     /// Every file under the source directory (documents and static assets
     /// alike), relative to it with `/` separators, sorted. Lets transformers
     /// check links to files that are not documents, such as images.
@@ -192,8 +202,25 @@ pub struct ProjectInfo {
     pub files: Vec<String>,
 }
 
+/// What the command line asked of a versioned build, besides the version:
+/// each field is present only when given there, and replaces the
+/// versioning plugin's own setting.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct VersionRequest {
+    /// Names that point at this version, e.g. `["latest"]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<Vec<String>>,
+    /// Whether the site root leads to this version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<bool>,
+    /// The version's label for readers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
 /// What the rendered site is, e.g. for building links.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SiteInfo {
     /// Site title.
@@ -237,6 +264,15 @@ pub struct InitializedParams {
     /// host drops their entries, so the plugin may skip the work.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<String>,
+    /// The site as the build writes it, when a plugin declared an output
+    /// prefix: `base_url` ends in the whole prefix and `/`. Plugins use
+    /// it instead of the `initialize` one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<SiteInfo>,
+    /// The whole output prefix (every declared prefix, joined in config
+    /// order), when a plugin declared one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_prefix: Option<String>,
 }
 
 /// Where a plugin's settings are: the project's `.config/` directory, whose
@@ -302,6 +338,11 @@ pub struct Capabilities {
     /// Hooks the plugin runs in the build graph.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hooks: Vec<HookDecl>,
+    /// A folder (an output path) the whole build is written under, e.g.
+    /// a version. Prefixes of several plugins are joined in config order,
+    /// the first outermost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_prefix: Option<String>,
     /// Node kinds, directives and roles the plugin defines. The host
     /// passes the resolved directives and roles to parsers
     /// ([`ParseParams::syntax`]), which turn them into `custom` nodes.
@@ -1090,12 +1131,21 @@ pub fn pages_shape() -> Shape {
     ])
 }
 
-/// The shape of a [`FILES`] entry: `{path, content}`.
+/// The shape of a [`FILES`] entry: `{path, content, base?}`.
 pub fn files_shape() -> Shape {
-    record([
+    let mut shape = record([
         ("path", NamedShape::OutputPath.into()),
         ("content", NamedShape::File.into()),
-    ])
+    ]);
+    if let Shape::Compound(CompoundShape::Record(fields)) = &mut shape {
+        fields.insert(
+            "base".into(),
+            Field::Optional {
+                optional: CompoundShape::Enum(vec!["outside".into()]).into(),
+            },
+        );
+    }
+    shape
 }
 
 fn record<const N: usize>(fields: [(&str, Shape); N]) -> Shape {
@@ -1128,12 +1178,48 @@ pub enum FileContent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FileEntry {
-    /// Path relative to the output directory, with `/` separators. It may
-    /// not leave the output directory or take a path a page or another
-    /// file takes.
+    /// Path relative to the build's output folder (under any output
+    /// prefix), or to the folder [`FileBase::Outside`] names, with `/`
+    /// separators. It may not leave that folder or take a path a page or
+    /// another file takes.
     pub path: String,
     /// The file's content.
     pub content: FileContent,
+    /// Where `path` starts; omitted: under the whole output prefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<FileBase>,
+}
+
+impl FileEntry {
+    /// A file at `path` under the whole output prefix.
+    pub fn new(path: impl Into<String>, content: FileContent) -> Self {
+        Self {
+            path: path.into(),
+            content,
+            base: None,
+        }
+    }
+
+    /// A file at `path` in the folder the writing plugin's own output
+    /// prefix sits in (next to its prefix folder).
+    pub fn outside(path: impl Into<String>, content: FileContent) -> Self {
+        Self {
+            path: path.into(),
+            content,
+            base: Some(FileBase::Outside),
+        }
+    }
+}
+
+/// Where a [`FileEntry`]'s path starts, other than under the whole output
+/// prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum FileBase {
+    /// The folder the writing plugin's own prefix segment sits in. A
+    /// plugin that declares no prefix may not use it.
+    Outside,
 }
 
 // ---------------------------------------------------------------------------
@@ -1261,6 +1347,79 @@ pub mod msgpack {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    #[test]
+    fn initialized_params_round_trip_site_and_prefix() {
+        let params = InitializedParams {
+            unread: vec![],
+            site: Some(SiteInfo {
+                title: None,
+                base_url: Some("https://x.org/2.1/".into()),
+            }),
+            output_prefix: Some("2.1".into()),
+        };
+        let bytes = msgpack::encode(&params).unwrap();
+        let back: InitializedParams = msgpack::decode(&bytes).unwrap();
+        assert_eq!(back, params);
+    }
+
+    #[test]
+    fn version_request_round_trips_and_omits_empty() {
+        let project = ProjectInfo {
+            version: Some("2.1".into()),
+            versioning: Some(VersionRequest {
+                aliases: Some(vec!["latest".into()]),
+                default: None,
+                title: None,
+            }),
+            output_dir: Some("/site/out".into()),
+            ..ProjectInfo::default()
+        };
+        let bytes = msgpack::encode(&project).unwrap();
+        let back: ProjectInfo = msgpack::decode(&bytes).unwrap();
+        assert_eq!(back, project);
+        let json = serde_json::to_value(&project).unwrap();
+        assert_eq!(
+            json["versioning"],
+            serde_json::json!({"aliases": ["latest"]})
+        );
+        assert_eq!(json["output_dir"], "/site/out");
+    }
+
+    #[test]
+    fn output_prefix_is_an_optional_capability() {
+        let caps = Capabilities {
+            output_prefix: Some("2.1".into()),
+            ..Capabilities::default()
+        };
+        let json = serde_json::to_value(&caps).unwrap();
+        assert_eq!(json["output_prefix"], "2.1");
+        let none = serde_json::to_value(Capabilities::default()).unwrap();
+        assert!(none.get("output_prefix").is_none());
+    }
+
+    #[test]
+    fn file_entry_base_defaults_to_none() {
+        let entry: FileEntry =
+            serde_json::from_value(serde_json::json!({"path": "a", "content": {"bytes": []}}))
+                .unwrap();
+        assert_eq!(entry.base, None);
+        assert_eq!(entry, FileEntry::new("a", FileContent::Bytes(vec![])));
+        let outside = FileEntry::outside("versions.json", FileContent::Bytes(vec![]));
+        assert_eq!(outside.base, Some(FileBase::Outside));
+        let json = serde_json::to_value(&outside).unwrap();
+        assert_eq!(json["base"], "outside");
+        assert!(serde_json::to_value(&entry).unwrap().get("base").is_none());
+    }
+
+    #[test]
+    fn files_shape_names_base_optional() {
+        let json = serde_json::to_value(files_shape()).unwrap();
+        assert_eq!(
+            json["record"]["base"],
+            serde_json::json!({"optional": {"enum": ["outside"]}})
+        );
+    }
     #[test]
     fn role_patterns_cover_a_domain() {
         let syntax = Syntax {
@@ -1542,8 +1701,8 @@ mod tests {
     }
 
     #[test]
-    fn version_is_rc5() {
-        assert_eq!(PROTOCOL_VERSION, "1.0-rc.5");
+    fn version_is_rc6() {
+        assert_eq!(PROTOCOL_VERSION, "1.0-rc.6");
     }
 
     #[test]
@@ -1700,10 +1859,7 @@ mod tests {
 
     #[test]
     fn file_bytes_reach_an_entry_value_and_fit_the_files_shape() {
-        let entry = FileEntry {
-            path: "_assets/a.css".into(),
-            content: FileContent::Bytes(b"a{}".to_vec()),
-        };
+        let entry = FileEntry::new("_assets/a.css", FileContent::Bytes(b"a{}".to_vec()));
         // A result whose `files` entry carries `bin`, as a plugin sends it.
         let result = std::collections::BTreeMap::from([("files", vec![entry.clone()])]);
         let encoded =
@@ -1719,6 +1875,7 @@ mod tests {
     fn initialized_carries_unread() {
         let p = InitializedParams {
             unread: vec!["html-assets".into()],
+            ..InitializedParams::default()
         };
         let json = serde_json::to_value(&p).unwrap();
         assert_eq!(json, serde_json::json!({"unread": ["html-assets"]}));

@@ -19,7 +19,7 @@ use lsdocs_protocol::{
     InitializeParams, InitializeResult, InitializedParams, LogLevel, LogParams, NamedShape,
     OptionSyntax, Origin, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult, ProgramInfo,
     ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult, RoleSyntax, Scope,
-    Severity, SiteInfo, Stage, Syntax,
+    Severity, SiteInfo, Stage, Syntax, VersionRequest,
 };
 use serde_json::json;
 
@@ -322,6 +322,12 @@ impl Messages {
                     root: Some("/home/me/my-docs".into()),
                     source_dir: Some("/home/me/my-docs/docs".into()),
                     files: vec!["guide.md".into(), "img/logo.svg".into(), "index.md".into()],
+                    output_dir: Some("/home/me/my-docs/site".into()),
+                    versioning: Some(VersionRequest {
+                        aliases: Some(vec!["latest".into()]),
+                        default: Some(true),
+                        title: None,
+                    }),
                 },
                 site: SiteInfo {
                     title: Some("My Docs".into()),
@@ -378,6 +384,7 @@ impl Messages {
                     }),
                     max_concurrency: Some(1),
                     cache: Some("template:3f9a2c".into()),
+                    output_prefix: Some("2.1".into()),
                     hooks: vec![
                         HookDecl {
                             id: "toc".into(),
@@ -519,6 +526,11 @@ impl Messages {
             },
             initialized: InitializedParams {
                 unread: vec!["html-assets".into()],
+                site: Some(SiteInfo {
+                    title: Some("My Docs".into()),
+                    base_url: Some("/docs/2.1/".into()),
+                }),
+                output_prefix: Some("2.1".into()),
             },
             cancel: CancelParams { id: 42 },
             log: LogParams {

@@ -1,5 +1,5 @@
 {
-  "protocol_version": "1.0-rc.5",
+  "protocol_version": "1.0-rc.6",
   "plugin": {
     "name": "transform-toc",
     "version": "0.1.0"
@@ -79,6 +79,7 @@
         ]
       }
     ],
+    "output_prefix": "2.1",
     "defines": {
       "roles": [
         {
