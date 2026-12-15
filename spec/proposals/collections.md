@@ -1,5 +1,7 @@
 # Proposal: collections, typed syntax nodes and definitions
 
+> Protocol `1.0-rc.5` supersedes the ordering rules here: hooks of a stage are ordered by `priority`, not data flow, and `before`/`after` are gone. See `docs/superpowers/specs/2026-12-14-stage-priorities-design.md` in lsdocs.
+
 Status: implemented in protocol `1.0-rc.3`; `spec/wire.md` is
 authoritative, and this proposal is kept for its reasoning. It uses
 rc.3's stage names: `1.0-rc.4` renamed them, and `assemble` is now

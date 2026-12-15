@@ -40,7 +40,7 @@ pub use shape::{CompoundShape, Field, NamedShape, Shape};
 /// Protocol version spoken by this crate: `MAJOR.MINOR`, with `-rc.N` for
 /// a release candidate. See [`compatible`] and "Versions" in
 /// `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "1.0-rc.4";
+pub const PROTOCOL_VERSION: &str = "1.0-rc.5";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk: the same
 /// major version, and, if either is a release candidate, the very same
@@ -562,8 +562,12 @@ pub enum Scope {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
-    /// Bring in content: add documents, expand placeholders, sections,
-    /// toctrees, numbering.
+    /// Bring pages into being: from settings, environment conditions,
+    /// files, or the source pages. Every later stage sees every page
+    /// generated here.
+    Generate,
+    /// Bring in content: expand placeholders, sections, toctrees,
+    /// numbering.
     Draft,
     /// Check references and turn them into links; collect and use
     /// inventories.
@@ -587,16 +591,32 @@ pub struct HookDecl {
     pub scope: Scope,
     /// The phase it runs in.
     pub stage: Stage,
+    /// Its order within its stage, from 0 to [`MAX_PRIORITY`]: lower runs
+    /// first. Defaults to [`DEFAULT_PRIORITY`].
+    #[serde(
+        default = "default_priority",
+        skip_serializing_if = "is_default_priority"
+    )]
+    pub priority: u16,
     /// What it reads.
     pub reads: Vec<Data>,
     /// What it writes.
     pub writes: Vec<Data>,
-    /// Hooks that must run after this one.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub before: Vec<String>,
-    /// Hooks that must run before this one.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub after: Vec<String>,
+}
+
+/// A hook's priority when it declares none.
+pub const DEFAULT_PRIORITY: u16 = 500;
+
+/// The highest priority a hook may declare.
+pub const MAX_PRIORITY: u16 = 999;
+
+fn default_priority() -> u16 {
+    DEFAULT_PRIORITY
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_default_priority(p: &u16) -> bool {
+    *p == DEFAULT_PRIORITY
 }
 
 impl HookDecl {
@@ -1377,10 +1397,9 @@ mod tests {
                 id: "toc".into(),
                 scope: Scope::Document,
                 stage: Stage::Layout,
+                priority: 700,
                 reads: vec![Data::Node("heading".into())],
                 writes: vec![],
-                before: vec![],
-                after: vec!["x".into()],
             }],
             defines: Defines {
                 nodes: vec![NodeDefinition {
@@ -1496,8 +1515,7 @@ mod tests {
                 Data::Node("*".into()),
             ],
             writes: vec![],
-            before: vec![],
-            after: vec![],
+            priority: DEFAULT_PRIORITY,
         };
         assert_eq!(
             h.node_filter(),
@@ -1524,14 +1542,14 @@ mod tests {
     }
 
     #[test]
-    fn version_is_rc4() {
-        assert_eq!(PROTOCOL_VERSION, "1.0-rc.4");
+    fn version_is_rc5() {
+        assert_eq!(PROTOCOL_VERSION, "1.0-rc.5");
     }
 
     #[test]
     fn stage_wire_names_and_order() {
         use Stage::*;
-        let names: Vec<String> = [Draft, Edit, Layout, Index, Audit]
+        let names: Vec<String> = [Generate, Draft, Edit, Layout, Index, Audit]
             .iter()
             .map(|s| {
                 serde_json::to_value(s)
@@ -1541,8 +1559,27 @@ mod tests {
                     .to_owned()
             })
             .collect();
-        assert_eq!(names, ["draft", "edit", "layout", "index", "audit"]);
-        assert!(Draft < Edit && Edit < Layout && Layout < Index && Index < Audit);
+        assert_eq!(
+            names,
+            ["generate", "draft", "edit", "layout", "index", "audit"]
+        );
+        assert!(
+            Generate < Draft && Draft < Edit && Edit < Layout && Layout < Index && Index < Audit
+        );
+    }
+
+    #[test]
+    fn priority_defaults_to_500_and_is_skipped_at_default() {
+        let d: HookDecl = serde_json::from_value(serde_json::json!(
+            {"id": "x", "scope": "document", "stage": "edit", "reads": [], "writes": []}
+        ))
+        .unwrap();
+        assert_eq!(d.priority, DEFAULT_PRIORITY);
+        assert_eq!(DEFAULT_PRIORITY, 500);
+        assert_eq!(MAX_PRIORITY, 999);
+        assert!(serde_json::to_value(&d).unwrap().get("priority").is_none());
+        let d = HookDecl { priority: 700, ..d };
+        assert_eq!(serde_json::to_value(&d).unwrap()["priority"], 700);
     }
 
     #[test]
