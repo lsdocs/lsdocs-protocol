@@ -183,6 +183,21 @@ pub struct Config {
     pub output_dir: String,
     /// Plugins, in the order they were declared.
     pub plugins: Vec<Plugin>,
+    /// A version request from the command line (`lsdocs build version`);
+    /// not set from `lsdocs.toml`.
+    pub versioning: Option<Versioning>,
+}
+
+/// What `lsdocs build version` asks besides the version: each field only
+/// when given on the command line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Versioning {
+    /// Names that point at the version, e.g. `["latest"]`.
+    pub aliases: Option<Vec<String>>,
+    /// Whether the site root leads to the version.
+    pub default: Option<bool>,
+    /// The version's label for readers.
+    pub title: Option<String>,
 }
 
 /// A validated plugin entry.
@@ -285,6 +300,7 @@ impl Config {
             return Err(ConfigError::Invalid(problems));
         }
         Ok(Self {
+            versioning: None,
             name: file.project.name,
             version: file.project.version,
             title: file.site.title,
