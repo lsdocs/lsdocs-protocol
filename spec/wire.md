@@ -405,7 +405,8 @@ These are startup errors, naming the hooks involved:
 - a hook that reads `{"documents": {}}`;
 - a hook that reads a collection ordered before a hook that writes it (a
   collection is only read once complete). In one stage, a reader at the
-  same priority as a writer of another plugin is an error too; within
+  same priority as a writer of another configured plugin (another
+  instance of the same plugin counts) is an error too; within
   one plugin, its order of hooks decides;
 - a renderer that reads a collection an `index` or `audit` hook writes;
 - a hook or renderer that writes `pages`, a hook that reads it outside
@@ -554,7 +555,9 @@ declared, so the graph orders all of it, and none of it waits on
 - **Project hooks** run once every hook before them that writes what
   they read is done on every document (and every collection they read is
   complete). A document hook after a project hook waits for it only if
-  it reads what the project hook writes; otherwise it may pass it.
+  it reads what the project hook writes, or the project hook writes
+  `documents` (every later document hook of a generator's stage waits
+  for it); otherwise it may pass it.
 - **Collections.** A collection is complete, and is delivered, as
   described under [Collections](#collections).
 - **Stages.** A stage's document hooks start on a document once every
