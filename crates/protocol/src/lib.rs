@@ -1559,8 +1559,13 @@ mod tests {
                     .to_owned()
             })
             .collect();
-        assert_eq!(names, ["generate", "draft", "edit", "layout", "index", "audit"]);
-        assert!(Generate < Draft && Draft < Edit && Edit < Layout && Layout < Index && Index < Audit);
+        assert_eq!(
+            names,
+            ["generate", "draft", "edit", "layout", "index", "audit"]
+        );
+        assert!(
+            Generate < Draft && Draft < Edit && Edit < Layout && Layout < Index && Index < Audit
+        );
     }
 
     #[test]
