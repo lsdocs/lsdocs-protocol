@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **release candidate, protocol version `1.0-rc.5`**. See
+Status: **release candidate, protocol version `1.0-rc.6`**. See
 [Versions](#versions) for what may still change.
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -25,7 +25,7 @@ build, and writes the output.
 ## Versions
 
 The protocol version is `MAJOR.MINOR`, with `-rc.N` appended for a release
-candidate (`1.0-rc.5`). The host and the plugin each state theirs in the
+candidate (`1.0-rc.6`). The host and the plugin each state theirs in the
 handshake; the host ends the session if they are not compatible:
 
 - Two release versions are compatible if their major versions are equal.
@@ -48,6 +48,12 @@ These need a new major version: removing or renaming a method or field,
 changing a field's type or meaning, making an optional field required,
 and adding a node kind to the document tree (older plugins would fail to
 decode it; plugin-specific content uses `custom` nodes instead).
+
+`1.0-rc.6` added output prefixes: the `output_prefix` capability, `site`
+and `output_prefix` in the `initialized` params, and `base: "outside"`
+on `files` entries (see [Output prefixes](#output-prefixes)); and
+`output_dir` and `versioning` (a version request) in the project info
+of `initialize`.
 
 `1.0-rc.5` added the `generate` stage and the hook `priority`, which
 orders the hooks of a stage in place of data flow; it removed `before`
@@ -209,7 +215,8 @@ capability the plugin does not have is omitted:
 
 1. Host -> plugin request `initialize`, with the host's protocol version,
    the project (its name and version, its directory, the source
-   directory, every source file),
+   directory, the output directory, every source file, and any version
+   request),
    the site (title, base URL), `config` (see
    [Configuration](#configuration)) and `stash`, the plugin's stash
    directory (see [Files and the stash](#files-and-the-stash)). The
@@ -218,7 +225,9 @@ capability the plugin does not have is omitted:
    compatible.
 2. Host -> plugin notification `initialized`, with `unread`: the
    collections the plugin writes that no configured plugin reads (see
-   [Writes nobody reads](#writes-nobody-reads)).
+   [Writes nobody reads](#writes-nobody-reads)); and, when a plugin
+   declared an output prefix, `site` and `output_prefix` (see
+   [Output prefixes](#output-prefixes)).
 3. The build, in this order:
 
    1. `parse` for each file the plugin parses: its path (relative to the
@@ -244,7 +253,8 @@ capability the plugin does not have is omitted:
       hooks, which read it: project files that point into every rendered
       page, such as a sitemap. Then it runs the `audit` hooks.
    7. The host writes every entry of the `files` collection to the
-      output (see [Files and the stash](#files-and-the-stash)).
+      output (see [Files and the stash](#files-and-the-stash)), under
+      the output prefix if there is one.
 
    The plugin may send `log`, `progress` and `diagnostics` notifications at
    any time. While it handles a phase request it may send `host/parse`
@@ -518,7 +528,8 @@ shape is a string naming a type, or a one-key map:
 ### Files and the stash
 
 The host reads the collection `files`, of shape `{"record": {"path":
-"output-path", "content": "file"}}`. Any hook in any stage, or a
+"output-path", "content": "file", "base": {"optional": {"enum":
+["outside"]}}}}` (`base`: see [Output prefixes](#output-prefixes)). Any hook in any stage, or a
 renderer, may write to it. At the end of the build the host writes every
 entry to the output. Two entries for one path, or an entry for a path a
 page or a copied file takes, is an error naming both writers (code
@@ -545,6 +556,43 @@ stash, and writes `files` (`_assets/icons.css`) and `html-assets`
 `html-assets` and links the file from every page. Every step is
 declared, so the graph orders all of it, and none of it waits on
 `index`.
+
+### Output prefixes
+
+A plugin may write the whole build under a folder of the output: its
+capabilities carry `output_prefix`, an `output-path` (a version, say,
+`"2.1"`). A prefix that is not a safe output path ends the session at
+`initialize`, naming the plugin.
+
+- **Joining.** The prefixes of every plugin that declares one are joined
+  with `/` in config order, the first outermost: a language plugin
+  (`"fr"`) listed before a versioning plugin (`"2.1"`) gives `fr/2.1`.
+- **Writing.** The host writes every page, every copied file and every
+  `files` entry under the joined prefix. `pages` paths, and paths in
+  `files` entries, stay relative to that folder (the build root).
+- **The site.** `initialized` carries `site`: the `initialize` site with
+  `base_url` ending in the whole prefix and `/` (an unset `base_url`
+  stays unset), and `output_prefix`, the joined prefix. A plugin that
+  uses `base_url` (a sitemap, canonical links) uses this one; the
+  `initialize` one is the site root's. Without any prefix, neither field
+  is sent.
+- **Outside.** A `files` entry with `base: "outside"` is written in the
+  folder the writing plugin's own prefix segment sits in: for a
+  versioning plugin with the prefix above, `fr/`; for the outermost
+  plugin, the output directory. This is where a list of versions or an
+  alias folder goes. An `outside` entry from a plugin with no prefix of
+  its own is dropped with an error diagnostic (code
+  `outside-without-prefix`).
+- **Clashes** are checked on the paths as written, `outside` ones
+  included (code `output-path-clash`).
+- **Version requests.** `lsdocs build version` sends `project.version`
+  and `project.versioning` (`{aliases?, default?, title?}`, only what the
+  command line gave) to every plugin, for whichever plugin builds
+  versions. With a version request, the host fails the build at startup
+  when no plugin declared a prefix segment equal to `project.version`.
+
+`project.output_dir` in `initialize` is the absolute output directory,
+without any prefix, so a plugin can read what earlier builds left there.
 
 ### Running the graph
 
@@ -896,12 +944,12 @@ A parser plugin's session, with MessagePack values written as JSON (the
 `initialize` params are shortened):
 
 ```
-host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.5",
+host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.6",
           "host": {"name": "lsdocs", "version": "0.1.0"},
           "project": {"root": "/home/me/docs", "files": ["index.txt"]},
           "config": {"dir": "/home/me/docs/.config", "name": "txt"},
           "stash": "/home/me/docs/.lsdocs-cache/stash/txt"}]]
-plugin -> [1, 0, null, {"protocol_version": "1.0-rc.5",
+plugin -> [1, 0, null, {"protocol_version": "1.0-rc.6",
           "plugin": {"name": "parser-txt", "version": "1.0.0"},
           "capabilities": {"parse": {"extensions": ["txt"]}, "cache": ""}}]
 host -> [2, "initialized", [{}]]

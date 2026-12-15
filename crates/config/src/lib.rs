@@ -183,6 +183,21 @@ pub struct Config {
     pub output_dir: String,
     /// Plugins, in the order they were declared.
     pub plugins: Vec<Plugin>,
+    /// A version request from the command line (`lsdocs build version`);
+    /// not set from `lsdocs.toml`.
+    pub versioning: Option<Versioning>,
+}
+
+/// What `lsdocs build version` asks besides the version: each field only
+/// when given on the command line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Versioning {
+    /// Names that point at the version, e.g. `["latest"]`.
+    pub aliases: Option<Vec<String>>,
+    /// Whether the site root leads to the version.
+    pub default: Option<bool>,
+    /// The version's label for readers.
+    pub title: Option<String>,
 }
 
 /// A validated plugin entry.
@@ -285,6 +300,7 @@ impl Config {
             return Err(ConfigError::Invalid(problems));
         }
         Ok(Self {
+            versioning: None,
             name: file.project.name,
             version: file.project.version,
             title: file.site.title,
@@ -420,7 +436,8 @@ pub struct Overrides {
     pub source_dir: Option<String>,
     /// Overrides [`Config::output_dir`] (`LSDOCS_OUTPUT_DIR`).
     pub output_dir: Option<String>,
-    /// Overrides [`Config::base_url`] (`LSDOCS_BASE_URL`).
+    /// Overrides [`Config::base_url`] (`LSDOCS_BASE_URL`, else
+    /// `READTHEDOCS_CANONICAL_URL`).
     pub base_url: Option<String>,
     /// Overrides [`Config::version`] (`LSDOCS_VERSION`), e.g. from a
     /// release tag.
@@ -435,8 +452,12 @@ impl Overrides {
         V: Into<String>,
     {
         let mut out = Self::default();
+        let mut canonical = None;
         for (key, value) in vars {
             let slot = match key.as_ref() {
+                // ReadTheDocs' canonical URL of the version being built:
+                // the base URL unless `LSDOCS_BASE_URL` gives one.
+                "READTHEDOCS_CANONICAL_URL" => &mut canonical,
                 "LSDOCS_SOURCE_DIR" => &mut out.source_dir,
                 "LSDOCS_OUTPUT_DIR" => &mut out.output_dir,
                 "LSDOCS_BASE_URL" => &mut out.base_url,
@@ -444,6 +465,9 @@ impl Overrides {
                 _ => continue,
             };
             *slot = Some(value.into());
+        }
+        if out.base_url.is_none() {
+            out.base_url = canonical;
         }
         out
     }
@@ -501,6 +525,25 @@ impl std::error::Error for ConfigError {}
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
+
+    #[test]
+    fn readthedocs_canonical_url_is_a_base_url_fallback() {
+        let rtd = ("READTHEDOCS_CANONICAL_URL", "https://p.rtfd.io/en/2.1/");
+        assert_eq!(
+            Overrides::from_env([rtd]).base_url.as_deref(),
+            Some("https://p.rtfd.io/en/2.1/")
+        );
+        let both = [rtd, ("LSDOCS_BASE_URL", "https://x.org/")];
+        assert_eq!(
+            Overrides::from_env(both).base_url.as_deref(),
+            Some("https://x.org/")
+        );
+        let reversed = [("LSDOCS_BASE_URL", "https://x.org/"), rtd];
+        assert_eq!(
+            Overrides::from_env(reversed).base_url.as_deref(),
+            Some("https://x.org/")
+        );
+    }
     use super::*;
 
     #[test]
