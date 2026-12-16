@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use lsdocs_doctree::{
     Admonition, Align, Anchor, BlockQuote, Caption, CodeBlock, Custom, DefinitionDescription,
     DefinitionList, DefinitionTerm, Directive, Document, Emphasis, Figure, FootnoteDefinition,
-    FootnoteReference, Heading, Image, InlineCode, LineBreak, Link, LinkTarget, List, ListItem,
-    Math, Paragraph, Raw, Role, Section, Span, Strong, Table, TableCell, TableRow, ThematicBreak,
-    text,
+    FootnoteReference, Heading, Image, ImageAlign, InlineCode, LineBreak, Link, LinkTarget, List,
+    ListItem, Math, Paragraph, Raw, Role, Section, Span, Strong, Subscript, Superscript, Table,
+    TableCell, TableRow, ThematicBreak, text,
 };
 use lsdocs_protocol::{
     ArgumentSyntax, Builtins, CancelParams, Capabilities, CollectionItem, CollectionParams,
@@ -111,6 +111,18 @@ pub fn document() -> Document {
                         }
                         .into(),
                         text(" Unicode is fine — ✓."),
+                        text(" H"),
+                        Subscript {
+                            children: vec![text("2")],
+                            ..Subscript::default()
+                        }
+                        .into(),
+                        text("O, x"),
+                        Superscript {
+                            children: vec![text("2")],
+                            ..Superscript::default()
+                        }
+                        .into(),
                     ],
                 }
                 .into(),
@@ -161,7 +173,20 @@ pub fn document() -> Document {
                         }
                         .into(),
                         TableRow {
-                            children: vec![cell("title"), cell("string"), cell("")],
+                            children: vec![
+                                TableCell {
+                                    header: true,
+                                    children: vec![text("title")],
+                                    ..TableCell::default()
+                                }
+                                .into(),
+                                TableCell {
+                                    colspan: Some(2),
+                                    children: vec![text("string, no default")],
+                                    ..TableCell::default()
+                                }
+                                .into(),
+                            ],
                             ..TableRow::default()
                         }
                         .into(),
@@ -172,10 +197,15 @@ pub fn document() -> Document {
                 ThematicBreak::default().into(),
                 Figure {
                     id: Some("arch".into()),
+                    width: Some("60%".into()),
+                    align: Some(Align::Center),
                     children: vec![
                         Image {
                             url: "img/arch.svg".into(),
                             alt: "Architecture".into(),
+                            width: Some("400px".into()),
+                            height: Some("50%".into()),
+                            align: Some(ImageAlign::Middle),
                             ..Image::default()
                         }
                         .into(),

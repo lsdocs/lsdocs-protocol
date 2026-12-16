@@ -118,6 +118,32 @@
             {
               "type": "text",
               "value": " Unicode is fine — ✓."
+            },
+            {
+              "type": "text",
+              "value": " H"
+            },
+            {
+              "type": "subscript",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "2"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "value": "O, x"
+            },
+            {
+              "type": "superscript",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "2"
+                }
+              ]
             }
           ]
         },
@@ -214,6 +240,7 @@
               "children": [
                 {
                   "type": "table_cell",
+                  "header": true,
                   "children": [
                     {
                       "type": "text",
@@ -223,19 +250,11 @@
                 },
                 {
                   "type": "table_cell",
+                  "colspan": 2,
                   "children": [
                     {
                       "type": "text",
-                      "value": "string"
-                    }
-                  ]
-                },
-                {
-                  "type": "table_cell",
-                  "children": [
-                    {
-                      "type": "text",
-                      "value": ""
+                      "value": "string, no default"
                     }
                   ]
                 }
@@ -249,11 +268,16 @@
         {
           "type": "figure",
           "id": "arch",
+          "width": "60%",
+          "align": "center",
           "children": [
             {
               "type": "image",
               "url": "img/arch.svg",
-              "alt": "Architecture"
+              "alt": "Architecture",
+              "width": "400px",
+              "height": "50%",
+              "align": "middle"
             },
             {
               "type": "caption",
