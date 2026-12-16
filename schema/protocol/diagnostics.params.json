@@ -27,6 +27,17 @@
             "null"
           ]
         },
+        "fixes": {
+          "description": "Ways to fix the problem, the preferred first; each edits `source`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Fix"
+          }
+        },
+        "lint": {
+          "description": "A linter's finding rather than a problem with the build: hosts never\ncount it as a build warning or error, whatever its severity.",
+          "type": "boolean"
+        },
         "message": {
           "description": "What is wrong.",
           "type": "string"
@@ -57,6 +68,27 @@
       "required": [
         "severity",
         "message"
+      ]
+    },
+    "Fix": {
+      "description": "A way to fix a [`Diagnostic`]: edits applied together.",
+      "type": "object",
+      "properties": {
+        "edits": {
+          "description": "The edits, in the diagnostic's `source`; they don't overlap.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TextEdit"
+          }
+        },
+        "message": {
+          "description": "What the fix does, e.g. `\"remove the trailing whitespace\"`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message",
+        "edits"
       ]
     },
     "Severity": {
@@ -104,6 +136,24 @@
       "required": [
         "start",
         "end"
+      ]
+    },
+    "TextEdit": {
+      "description": "A replacement of the text at `span` by `text`.",
+      "type": "object",
+      "properties": {
+        "span": {
+          "description": "The bytes replaced.",
+          "$ref": "#/$defs/Span"
+        },
+        "text": {
+          "description": "What replaces them.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "span",
+        "text"
       ]
     }
   }
