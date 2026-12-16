@@ -257,6 +257,8 @@ mod tests {
             "text",
             "emphasis",
             "strong",
+            "subscript",
+            "superscript",
             "inline_code",
             "link",
             "image",

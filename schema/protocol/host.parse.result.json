@@ -67,7 +67,7 @@
       ]
     },
     "Align": {
-      "description": "Horizontal alignment of a table column.",
+      "description": "Horizontal alignment of a table column (or a figure).",
       "oneOf": [
         {
           "description": "No alignment specified.",
@@ -464,6 +464,17 @@
       "description": "See [`Node::Figure`].",
       "type": "object",
       "properties": {
+        "align": {
+          "description": "Horizontal alignment.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Align"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "children": {
           "description": "Content, then an optional caption.",
           "type": "array",
@@ -488,6 +499,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "width": {
+          "description": "Width, a CSS length (`60%`, `300px`).",
+          "type": [
+            "string",
+            "null"
           ]
         }
       }
@@ -594,10 +612,28 @@
       "description": "See [`Node::Image`].",
       "type": "object",
       "properties": {
+        "align": {
+          "description": "Alignment: floated or centered (`left`, `center`, `right`), or\nvertical within its line (`top`, `middle`, `bottom`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "alt": {
           "description": "Alternative text.",
           "type": "string",
           "default": ""
+        },
+        "height": {
+          "description": "Height, a CSS length.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "span": {
           "description": "Where this node came from in the source, if known.",
@@ -620,10 +656,52 @@
         "url": {
           "description": "Image location.",
           "type": "string"
+        },
+        "width": {
+          "description": "Width, a CSS length (`200px`, `50%`, `3em`).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "url"
+      ]
+    },
+    "ImageAlign": {
+      "description": "Alignment of an [`Image`]: floated or centered, or vertical within\nits line.",
+      "oneOf": [
+        {
+          "description": "Floated left.",
+          "type": "string",
+          "const": "left"
+        },
+        {
+          "description": "Centered on its own.",
+          "type": "string",
+          "const": "center"
+        },
+        {
+          "description": "Floated right.",
+          "type": "string",
+          "const": "right"
+        },
+        {
+          "description": "Its top at the top of the line.",
+          "type": "string",
+          "const": "top"
+        },
+        {
+          "description": "Its middle at the middle of the line.",
+          "type": "string",
+          "const": "middle"
+        },
+        {
+          "description": "Its bottom at the bottom of the line.",
+          "type": "string",
+          "const": "bottom"
+        }
       ]
     },
     "InlineCode": {
@@ -1060,6 +1138,34 @@
             }
           },
           "$ref": "#/$defs/Strong",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Subscript text.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "subscript"
+            }
+          },
+          "$ref": "#/$defs/Subscript",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Superscript text.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "superscript"
+            }
+          },
+          "$ref": "#/$defs/Superscript",
           "required": [
             "type"
           ]
@@ -1631,6 +1737,56 @@
         }
       }
     },
+    "Subscript": {
+      "description": "See [`Node::Subscript`].",
+      "type": "object",
+      "properties": {
+        "children": {
+          "description": "Content.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        "span": {
+          "description": "Where this node came from in the source, if known.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Superscript": {
+      "description": "See [`Node::Superscript`].",
+      "type": "object",
+      "properties": {
+        "children": {
+          "description": "Content.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        "span": {
+          "description": "Where this node came from in the source, if known.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "Table": {
       "description": "See [`Node::Table`].",
       "type": "object",
@@ -1674,6 +1830,28 @@
           "items": {
             "$ref": "#/$defs/Node"
           }
+        },
+        "colspan": {
+          "description": "How many columns the cell spans, if more than one.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "header": {
+          "description": "Whether this is a header cell outside a header row, e.g. one of\na stub column.",
+          "type": "boolean"
+        },
+        "rowspan": {
+          "description": "How many rows the cell spans, if more than one.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
         },
         "span": {
           "description": "Where this node came from in the source, if known.",
