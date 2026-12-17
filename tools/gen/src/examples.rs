@@ -588,6 +588,7 @@ impl Messages {
                                 span: Span::new(12, 14),
                                 text: String::new(),
                             }],
+                            safe: true,
                         }],
                         lint: true,
                     },

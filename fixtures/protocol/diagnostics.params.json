@@ -30,7 +30,8 @@
               },
               "text": ""
             }
-          ]
+          ],
+          "safe": true
         }
       ],
       "lint": true

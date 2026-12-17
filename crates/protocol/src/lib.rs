@@ -1269,6 +1269,10 @@ pub struct Fix {
     pub message: String,
     /// The edits, in the diagnostic's `source`; they don't overlap.
     pub edits: Vec<TextEdit>,
+    /// Whether the fix keeps the meaning, so tools may apply it without
+    /// asking; omitted when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub safe: bool,
 }
 
 /// A replacement of the text at `span` by `text`.
@@ -1419,6 +1423,31 @@ mod tests {
     }
 
     #[test]
+    fn fix_safe_round_trip() {
+        let safe = Fix {
+            message: "m".into(),
+            edits: vec![],
+            safe: true,
+        };
+        assert_eq!(serde_json::to_value(&safe).unwrap()["safe"], true);
+        let bytes = msgpack::encode(&safe).unwrap();
+        assert_eq!(msgpack::decode::<Fix>(&bytes).unwrap(), safe);
+        let offered = Fix {
+            message: "m".into(),
+            ..Fix::default()
+        };
+        assert!(
+            serde_json::to_value(&offered)
+                .unwrap()
+                .get("safe")
+                .is_none()
+        );
+        let old: Fix =
+            serde_json::from_value(serde_json::json!({"message": "m", "edits": []})).unwrap();
+        assert!(!old.safe);
+    }
+
+    #[test]
     fn diagnostic_fixes_round_trip() {
         let lint = Diagnostic {
             severity: Severity::Info,
@@ -1431,6 +1460,7 @@ mod tests {
                     span: Span::new(1, 2),
                     text: String::new(),
                 }],
+                safe: false,
             }],
             ..Diagnostic::default()
         };
