@@ -837,6 +837,14 @@ pub struct Origin {
     /// the span in the text; node spans stay relative to the text.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub offset: u32,
+    /// For text not contiguous in `source` (a doc comment without its
+    /// markers and indentation): for each line of the text, the byte
+    /// offset in `source` where that line's text starts. A span end at
+    /// text offset `o` on line `i` maps to `lines[i]` plus `o` minus the
+    /// line's start in the text; `offset` is then unused. Empty: the text
+    /// is contiguous at `offset`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<u32>,
 }
 
 /// Parameters of [`request::HostParse`].
@@ -1388,6 +1396,26 @@ mod tests {
         let bytes = msgpack::encode(&params).unwrap();
         let back: InitializedParams = msgpack::decode(&bytes).unwrap();
         assert_eq!(back, params);
+    }
+
+    #[test]
+    fn origin_lines_round_trip() {
+        let mapped = Origin {
+            source: "a.py".into(),
+            offset: 0,
+            lines: vec![10, 25],
+        };
+        let bytes = msgpack::encode(&mapped).unwrap();
+        assert_eq!(msgpack::decode::<Origin>(&bytes).unwrap(), mapped);
+        let shifted = Origin {
+            source: "a.py".into(),
+            offset: 3,
+            lines: vec![],
+        };
+        assert_eq!(
+            serde_json::to_value(&shifted).unwrap(),
+            serde_json::json!({"source": "a.py", "offset": 3})
+        );
     }
 
     #[test]

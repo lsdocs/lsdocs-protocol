@@ -474,6 +474,7 @@ impl Messages {
                 origin: Some(Origin {
                     source: "/home/me/my-docs/src/lib.rs".into(),
                     offset: 1204,
+                    ..Origin::default()
                 }),
             },
             host_parse_result: ParseResult {

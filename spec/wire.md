@@ -737,6 +737,15 @@ byte offset in it. The parser reports diagnostics about the text with
 relative to the text; the caller, who knows where the text sits in its
 own document, remaps them.
 
+Text that is not contiguous in `origin.source` (a doc comment, its
+comment markers and indentation removed) carries `origin.lines`: for
+each line of the text, the byte offset in `origin.source` where that
+line's text starts. A span end at text offset `o` on line `i` then maps
+to `lines[i] + o - (start of line i in the text)`, each end on its own;
+an end past the last mapped line maps to the end of that line's text.
+Fixes of such diagnostics are dropped: their edits would need the
+removed markers back.
+
 Directives and roles plugins defined apply to fragments as to
 documents.
 

@@ -82,6 +82,15 @@
       "description": "Where parsed text comes from, for diagnostics: a file other than the\ndocument being parsed (an included file, a doc comment's source file),\nor a place inside it.",
       "type": "object",
       "properties": {
+        "lines": {
+          "description": "For text not contiguous in `source` (a doc comment without its\nmarkers and indentation): for each line of the text, the byte\noffset in `source` where that line's text starts. A span end at\ntext offset `o` on line `i` maps to `lines[i]` plus `o` minus the\nline's start in the text; `offset` is then unused. Empty: the text\nis contiguous at `offset`.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
         "offset": {
           "description": "Byte offset of the text in `source`. Diagnostic spans are this plus\nthe span in the text; node spans stay relative to the text.",
           "type": "integer",
