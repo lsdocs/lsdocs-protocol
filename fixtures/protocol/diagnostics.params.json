@@ -11,6 +11,31 @@
       "code": "broken-link"
     },
     {
+      "severity": "info",
+      "message": "trailing whitespace: remove it",
+      "source": "guide/install.rst",
+      "span": {
+        "start": 12,
+        "end": 14
+      },
+      "code": "trailing-whitespace",
+      "fixes": [
+        {
+          "message": "remove the trailing whitespace",
+          "edits": [
+            {
+              "span": {
+                "start": 12,
+                "end": 14
+              },
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "lint": true
+    },
+    {
       "severity": "error",
       "message": "plugin crashed"
     }

@@ -14,12 +14,12 @@ use lsdocs_doctree::{
 use lsdocs_protocol::{
     ArgumentSyntax, Builtins, CancelParams, Capabilities, CollectionItem, CollectionParams,
     CompoundShape, ConfigInfo, ContentSyntax, Data, Defines, Definition, Diagnostic,
-    DiagnosticsParams, DirectiveSyntax, Empty, Entry, Field, Fragment, FragmentContext, HookDecl,
-    HookDocumentParams, HookDocumentResult, HookProjectParams, HookProjectResult, HostParseParams,
-    InitializeParams, InitializeResult, InitializedParams, LogLevel, LogParams, NamedShape,
-    OptionSyntax, Origin, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult, ProgramInfo,
-    ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult, RoleSyntax, Scope,
-    Severity, SiteInfo, Stage, Syntax, VersionRequest,
+    DiagnosticsParams, DirectiveSyntax, Empty, Entry, Field, Fix, Fragment, FragmentContext,
+    HookDecl, HookDocumentParams, HookDocumentResult, HookProjectParams, HookProjectResult,
+    HostParseParams, InitializeParams, InitializeResult, InitializedParams, LogLevel, LogParams,
+    NamedShape, OptionSyntax, Origin, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult,
+    ProgramInfo, ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult,
+    RoleSyntax, Scope, Severity, SiteInfo, Stage, Syntax, TextEdit, VersionRequest,
 };
 use serde_json::json;
 
@@ -338,6 +338,7 @@ impl Messages {
             source: Some(doc.source.clone()),
             span: Some(Span::new(60, 97)),
             code: Some("broken-link".into()),
+            ..Diagnostic::default()
         };
         Self {
             initialize_params: InitializeParams {
@@ -473,6 +474,7 @@ impl Messages {
                 origin: Some(Origin {
                     source: "/home/me/my-docs/src/lib.rs".into(),
                     offset: 1204,
+                    ..Origin::default()
                 }),
             },
             host_parse_result: ParseResult {
@@ -574,6 +576,21 @@ impl Messages {
             diagnostics: DiagnosticsParams {
                 diagnostics: vec![
                     warning,
+                    Diagnostic {
+                        severity: Severity::Info,
+                        message: "trailing whitespace: remove it".into(),
+                        source: Some("guide/install.rst".into()),
+                        span: Some(Span::new(12, 14)),
+                        code: Some("trailing-whitespace".into()),
+                        fixes: vec![Fix {
+                            message: "remove the trailing whitespace".into(),
+                            edits: vec![TextEdit {
+                                span: Span::new(12, 14),
+                                text: String::new(),
+                            }],
+                        }],
+                        lint: true,
+                    },
                     Diagnostic {
                         severity: Severity::Error,
                         message: "plugin crashed".into(),

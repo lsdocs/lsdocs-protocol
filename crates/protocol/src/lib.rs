@@ -837,6 +837,14 @@ pub struct Origin {
     /// the span in the text; node spans stay relative to the text.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub offset: u32,
+    /// For text not contiguous in `source` (a doc comment without its
+    /// markers and indentation): for each line of the text, the byte
+    /// offset in `source` where that line's text starts. A span end at
+    /// text offset `o` on line `i` maps to `lines[i]` plus `o` minus the
+    /// line's start in the text; `offset` is then unused. Empty: the text
+    /// is contiguous at `offset`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<u32>,
 }
 
 /// Parameters of [`request::HostParse`].
@@ -1244,6 +1252,33 @@ pub struct Diagnostic {
     /// A short identifier for the kind of problem, e.g. `"broken-link"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    /// Ways to fix the problem, the preferred first; each edits `source`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fixes: Vec<Fix>,
+    /// A linter's finding rather than a problem with the build: hosts never
+    /// count it as a build warning or error, whatever its severity.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lint: bool,
+}
+
+/// A way to fix a [`Diagnostic`]: edits applied together.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Fix {
+    /// What the fix does, e.g. `"remove the trailing whitespace"`.
+    pub message: String,
+    /// The edits, in the diagnostic's `source`; they don't overlap.
+    pub edits: Vec<TextEdit>,
+}
+
+/// A replacement of the text at `span` by `text`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TextEdit {
+    /// The bytes replaced.
+    pub span: Span,
+    /// What replaces them.
+    pub text: String,
 }
 
 /// Severity of a [`Diagnostic`].
@@ -1361,6 +1396,56 @@ mod tests {
         let bytes = msgpack::encode(&params).unwrap();
         let back: InitializedParams = msgpack::decode(&bytes).unwrap();
         assert_eq!(back, params);
+    }
+
+    #[test]
+    fn origin_lines_round_trip() {
+        let mapped = Origin {
+            source: "a.py".into(),
+            offset: 0,
+            lines: vec![10, 25],
+        };
+        let bytes = msgpack::encode(&mapped).unwrap();
+        assert_eq!(msgpack::decode::<Origin>(&bytes).unwrap(), mapped);
+        let shifted = Origin {
+            source: "a.py".into(),
+            offset: 3,
+            lines: vec![],
+        };
+        assert_eq!(
+            serde_json::to_value(&shifted).unwrap(),
+            serde_json::json!({"source": "a.py", "offset": 3})
+        );
+    }
+
+    #[test]
+    fn diagnostic_fixes_round_trip() {
+        let lint = Diagnostic {
+            severity: Severity::Info,
+            message: "m".into(),
+            code: Some("crlf".into()),
+            lint: true,
+            fixes: vec![Fix {
+                message: "use LF".into(),
+                edits: vec![TextEdit {
+                    span: Span::new(1, 2),
+                    text: String::new(),
+                }],
+            }],
+            ..Diagnostic::default()
+        };
+        let bytes = msgpack::encode(&lint).unwrap();
+        assert_eq!(msgpack::decode::<Diagnostic>(&bytes).unwrap(), lint);
+        let plain = Diagnostic {
+            severity: Severity::Warning,
+            message: "m".into(),
+            ..Diagnostic::default()
+        };
+        let json = serde_json::to_value(&plain).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"severity": "warning", "message": "m"})
+        );
     }
 
     #[test]

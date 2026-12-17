@@ -737,6 +737,15 @@ byte offset in it. The parser reports diagnostics about the text with
 relative to the text; the caller, who knows where the text sits in its
 own document, remaps them.
 
+Text that is not contiguous in `origin.source` (a doc comment, its
+comment markers and indentation removed) carries `origin.lines`: for
+each line of the text, the byte offset in `origin.source` where that
+line's text starts. A span end at text offset `o` on line `i` then maps
+to `lines[i] + o - (start of line i in the text)`, each end on its own;
+an end past the last mapped line maps to the end of that line's text.
+Fixes of such diagnostics are dropped: their edits would need the
+removed markers back.
+
 Directives and roles plugins defined apply to fragments as to
 documents.
 
@@ -866,6 +875,13 @@ and a short `code` (`"broken-link"`). Severities:
 | `error` | The build fails (after finishing, so every problem is reported). |
 | `warning` | Probably a mistake; the build continues. |
 | `info`, `hint` | Worth knowing. |
+
+A diagnostic may also carry `fixes`, the preferred first: each a
+`message` and `edits`, each edit a `span` in `source` and the `text`
+that replaces it; a fix's edits don't overlap. A diagnostic with
+`lint: true` is a linter's finding, not a problem with the build: hosts
+never count it as a build warning or error, whatever its severity, so it
+never fails a build. Both fields are omitted when empty or false.
 
 A request that fails outright answers with an error instead (below); the
 build stops with that error.
