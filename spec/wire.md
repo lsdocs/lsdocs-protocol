@@ -885,6 +885,11 @@ fix is only offered. A diagnostic with
 never count it as a build warning or error, whatever its severity, so it
 never fails a build. These fields are omitted when empty or false.
 
+A parser reports a document's problems in its parse result's
+`diagnostics`, not as notifications: hosts cache them with the result and
+replay them when it is reused, and tools such as `lsdocs lint` list them
+as the document's parser problems. A notification is not cached.
+
 A request that fails outright answers with an error instead (below); the
 build stops with that error.
 
