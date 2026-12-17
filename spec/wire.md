@@ -878,10 +878,12 @@ and a short `code` (`"broken-link"`). Severities:
 
 A diagnostic may also carry `fixes`, the preferred first: each a
 `message` and `edits`, each edit a `span` in `source` and the `text`
-that replaces it; a fix's edits don't overlap. A diagnostic with
+that replaces it; a fix's edits don't overlap. A fix with `safe: true`
+keeps the meaning, so tools may apply it without asking; without it, a
+fix is only offered. A diagnostic with
 `lint: true` is a linter's finding, not a problem with the build: hosts
 never count it as a build warning or error, whatever its severity, so it
-never fails a build. Both fields are omitted when empty or false.
+never fails a build. These fields are omitted when empty or false.
 
 A request that fails outright answers with an error instead (below); the
 build stops with that error.
