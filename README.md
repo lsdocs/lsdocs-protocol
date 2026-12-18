@@ -17,8 +17,9 @@ The wire protocol between the lsdocs host and its plugins:
   messages, generated from the types by `tools/gen` (`nur gen`). Each
   release attaches `schema.tar.gz`; https://lsdocs.github.io serves them.
 
-`PROTOCOL_VERSION` is `"1.0-rc.2"`, a release candidate that must match
-exactly until 1.0 (see "Versions" in the spec).
+`PROTOCOL_VERSION` is `"0.8.0"`, a semver version: peers are compatible
+by the caret rule (the same minor version before 1.0; see "Versions" in
+the spec).
 
 ## Known limitations
 
