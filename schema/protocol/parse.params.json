@@ -91,6 +91,13 @@
           "description": "What its content is.",
           "$ref": "#/$defs/ContentSyntax"
         },
+        "description": {
+          "description": "What it does, in Markdown, for completion menus and hover.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "final_argument_whitespace": {
           "description": "Whether the last argument may contain whitespace (it takes the rest\nof the argument text).",
           "type": "boolean"
@@ -109,7 +116,7 @@
           "description": "The options it accepts, by name.",
           "type": "object",
           "additionalProperties": {
-            "$ref": "#/$defs/OptionSyntax"
+            "$ref": "#/$defs/OptionSpec"
           }
         },
         "required_arguments": {
@@ -146,6 +153,35 @@
           "description": "Inline nodes only. A parser that only makes blocks returns the\nchildren of the one paragraph it made.",
           "type": "string",
           "const": "inline"
+        }
+      ]
+    },
+    "OptionSpec": {
+      "description": "The two wire forms of an [`OptionSpec`].",
+      "anyOf": [
+        {
+          "description": "The bare kind.",
+          "$ref": "#/$defs/OptionSyntax"
+        },
+        {
+          "description": "The kind with a description.",
+          "type": "object",
+          "properties": {
+            "description": {
+              "description": "What it does.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "description": "What the option takes.",
+              "$ref": "#/$defs/OptionSyntax"
+            }
+          },
+          "required": [
+            "kind"
+          ]
         }
       ]
     },
@@ -201,6 +237,13 @@
       "description": "A role: inline text with a name, e.g. `` :kbd:`Ctrl+C` ``.",
       "type": "object",
       "properties": {
+        "description": {
+          "description": "What it does, in Markdown, for completion menus and hover.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "description": "The role's name, in lower case, e.g. `\"kbd\"`; or `\"<domain>:*\"`,\ne.g. `\"py:*\"`, for every role of a domain (`py:func`, `py:class`,\n...) not declared by name.",
           "type": "string"

@@ -40,7 +40,7 @@ pub use shape::{CompoundShape, Field, NamedShape, Shape};
 /// Protocol version spoken by this crate: `MAJOR.MINOR`, with `-rc.N` for
 /// a release candidate. See [`compatible`] and "Versions" in
 /// `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "1.0-rc.6";
+pub const PROTOCOL_VERSION: &str = "1.0-rc.7";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk: the same
 /// major version, and, if either is a release candidate, the very same
@@ -416,10 +416,13 @@ pub struct DirectiveSyntax {
     pub argument: ArgumentSyntax,
     /// The options it accepts, by name.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub options: std::collections::BTreeMap<String, OptionSyntax>,
+    pub options: std::collections::BTreeMap<String, OptionSpec>,
     /// What its content is.
     #[serde(default, skip_serializing_if = "ContentSyntax::is_none")]
     pub content: ContentSyntax,
+    /// What it does, in Markdown, for completion menus and hover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// How a directive's argument is read.
@@ -454,6 +457,76 @@ pub enum OptionSyntax {
     Required,
 }
 
+/// A directive option: what it takes and, optionally, what it does. On
+/// the wire it is the bare kind (`"flag"`) without a description, or
+/// `{"kind": "flag", "description": "..."}`; both forms are read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OptionSpec {
+    /// What the option takes.
+    pub kind: OptionSyntax,
+    /// What it does, in Markdown, for completion menus and hover.
+    pub description: Option<String>,
+}
+
+impl From<OptionSyntax> for OptionSpec {
+    fn from(kind: OptionSyntax) -> Self {
+        Self {
+            kind,
+            description: None,
+        }
+    }
+}
+
+/// The two wire forms of an [`OptionSpec`].
+#[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+enum OptionSpecWire {
+    /// The bare kind.
+    Kind(OptionSyntax),
+    /// The kind with a description.
+    Described {
+        /// What the option takes.
+        kind: OptionSyntax,
+        /// What it does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+    },
+}
+
+impl Serialize for OptionSpec {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match &self.description {
+            None => OptionSpecWire::Kind(self.kind),
+            Some(d) => OptionSpecWire::Described {
+                kind: self.kind,
+                description: Some(d.clone()),
+            },
+        }
+        .serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for OptionSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match OptionSpecWire::deserialize(d)? {
+            OptionSpecWire::Kind(kind) => kind.into(),
+            OptionSpecWire::Described { kind, description } => Self { kind, description },
+        })
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for OptionSpec {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "OptionSpec".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        OptionSpecWire::json_schema(generator)
+    }
+}
+
 /// What a directive's content is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -482,6 +555,9 @@ pub struct RoleSyntax {
     /// e.g. `"py:*"`, for every role of a domain (`py:func`, `py:class`,
     /// ...) not declared by name.
     pub name: String,
+    /// What it does, in Markdown, for completion menus and hover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 impl RoleSyntax {
@@ -1388,6 +1464,36 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     #[test]
+    fn option_spec_wire_forms() {
+        let short: OptionSpec = serde_json::from_str(r#""flag""#).unwrap();
+        assert_eq!(
+            short,
+            OptionSpec {
+                kind: OptionSyntax::Flag,
+                description: None
+            }
+        );
+        let long: OptionSpec =
+            serde_json::from_str(r#"{"kind": "value", "description": "CSS class"}"#).unwrap();
+        assert_eq!(long.description.as_deref(), Some("CSS class"));
+        assert_eq!(serde_json::to_string(&short).unwrap(), r#""flag""#);
+        assert_eq!(
+            serde_json::to_value(&long).unwrap(),
+            serde_json::json!({"kind": "value", "description": "CSS class"})
+        );
+    }
+
+    #[test]
+    fn descriptions_are_optional_on_the_wire() {
+        let d: DirectiveSyntax = serde_json::from_str(r#"{"name": "note"}"#).unwrap();
+        assert_eq!(d.description, None);
+        assert!(!serde_json::to_string(&d).unwrap().contains("description"));
+        let r: RoleSyntax =
+            serde_json::from_str(r#"{"name": "kbd", "description": "A key."}"#).unwrap();
+        assert_eq!(r.description.as_deref(), Some("A key."));
+    }
+
+    #[test]
     fn initialized_params_round_trip_site_and_prefix() {
         let params = InitializedParams {
             unread: vec![],
@@ -1539,12 +1645,17 @@ mod tests {
     fn role_patterns_cover_a_domain() {
         let syntax = Syntax {
             roles: vec![
-                RoleSyntax { name: "kbd".into() },
+                RoleSyntax {
+                    name: "kbd".into(),
+                    ..RoleSyntax::default()
+                },
                 RoleSyntax {
                     name: "py:*".into(),
+                    ..RoleSyntax::default()
                 },
                 RoleSyntax {
                     name: "py:func".into(),
+                    ..RoleSyntax::default()
                 },
             ],
             ..Syntax::default()
@@ -1566,7 +1677,13 @@ mod tests {
         assert!(!syntax.has_role("py:"));
         assert!(!syntax.has_role("cpp:func"));
         assert!(!syntax.has_role("func"));
-        assert!(!RoleSyntax { name: "*".into() }.matches("kbd"));
+        assert!(
+            !RoleSyntax {
+                name: "*".into(),
+                ..RoleSyntax::default()
+            }
+            .matches("kbd")
+        );
     }
 
     #[test]
@@ -1687,6 +1804,7 @@ mod tests {
                 roles: vec![Definition {
                     syntax: RoleSyntax {
                         name: "py:*".into(),
+                        ..RoleSyntax::default()
                     },
                     is_override: false,
                 }],
@@ -1817,7 +1935,7 @@ mod tests {
 
     #[test]
     fn version_is_rc6() {
-        assert_eq!(PROTOCOL_VERSION, "1.0-rc.6");
+        assert_eq!(PROTOCOL_VERSION, "1.0-rc.7");
     }
 
     #[test]
@@ -1909,6 +2027,7 @@ mod tests {
         let mut d = Definition {
             syntax: RoleSyntax {
                 name: "py:*".into(),
+                ..RoleSyntax::default()
             },
             is_override: true,
         };

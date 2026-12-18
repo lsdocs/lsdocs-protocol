@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **release candidate, protocol version `1.0-rc.6`**. See
+Status: **release candidate, protocol version `1.0-rc.7`**. See
 [Versions](#versions) for what may still change.
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -25,7 +25,7 @@ build, and writes the output.
 ## Versions
 
 The protocol version is `MAJOR.MINOR`, with `-rc.N` appended for a release
-candidate (`1.0-rc.6`). The host and the plugin each state theirs in the
+candidate (`1.0-rc.7`). The host and the plugin each state theirs in the
 handshake; the host ends the session if they are not compatible:
 
 - Two release versions are compatible if their major versions are equal.
@@ -48,6 +48,9 @@ These need a new major version: removing or renaming a method or field,
 changing a field's type or meaning, making an optional field required,
 and adding a node kind to the document tree (older plugins would fail to
 decode it; plugin-specific content uses `custom` nodes instead).
+
+`1.0-rc.7` added optional descriptions to directive, role and option
+declarations (see [Syntax extensions](#syntax-extensions)).
 
 `1.0-rc.6` added output prefixes: the `output_prefix` capability, `site`
 and `output_prefix` in the `initialized` params, and `base: "outside"`
@@ -770,10 +773,12 @@ A directive declaration (`schema/protocol/initialize.result.json`):
 | `required_arguments`, `optional_arguments` | 0 | How many arguments it takes. |
 | `final_argument_whitespace` | false | Whether the last argument takes the rest of the text, spaces included. |
 | `argument` | `"text"` | `"inline"`: the argument is also parsed as inline markup. |
-| `options` | `{}` | Option names: `"flag"` (no value), `"value"` (may be empty) or `"required"` (a value). |
+| `options` | `{}` | Option names: `"flag"` (no value), `"value"` (may be empty) or `"required"` (a value); or `{"kind": "flag", "description": "..."}` to describe the option. |
 | `content` | `"none"` | `"blocks"`: parsed as block markup; `"text"`: kept as written (code, a list of names). |
+| `description` | none | What it does, in Markdown: shown in editors' completion menus and on hover. |
 
-A role declaration has only a `name`. A name `<domain>:*` (e.g.
+A role declaration has a `name` and an optional `description` (as for a
+directive). A name `<domain>:*` (e.g.
 `"py:*"`) defines every role of that domain (`py:func`, `py:class`, ...)
 that no plugin defines by name; a role defined by name wins over a
 pattern. The node's `name` is then the role as written.
@@ -967,12 +972,12 @@ A parser plugin's session, with MessagePack values written as JSON (the
 `initialize` params are shortened):
 
 ```
-host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.6",
+host -> [0, 0, "initialize", [{"protocol_version": "1.0-rc.7",
           "host": {"name": "lsdocs", "version": "0.1.0"},
           "project": {"root": "/home/me/docs", "files": ["index.txt"]},
           "config": {"dir": "/home/me/docs/.config", "name": "txt"},
           "stash": "/home/me/docs/.lsdocs-cache/stash/txt"}]]
-plugin -> [1, 0, null, {"protocol_version": "1.0-rc.6",
+plugin -> [1, 0, null, {"protocol_version": "1.0-rc.7",
           "plugin": {"name": "parser-txt", "version": "1.0.0"},
           "capabilities": {"parse": {"extensions": ["txt"]}, "cache": ""}}]
 host -> [2, "initialized", [{}]]
