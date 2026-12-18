@@ -86,7 +86,13 @@
           "name": "py:*"
         }
       ]
-    }
+    },
+    "commands": [
+      {
+        "name": "rst-linter",
+        "summary": "Lint reStructuredText files"
+      }
+    ]
   },
   "config_files": [
     "lsdocs/toc/settings.toml"

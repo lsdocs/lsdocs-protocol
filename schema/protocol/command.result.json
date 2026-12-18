@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CommandResult",
+  "description": "Result of [`request::Command`].",
+  "type": "object",
+  "properties": {
+    "exit_code": {
+      "description": "The command's exit code.",
+      "type": "integer",
+      "format": "int32"
+    }
+  },
+  "required": [
+    "exit_code"
+  ]
+}

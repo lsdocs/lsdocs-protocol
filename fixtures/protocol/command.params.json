@@ -1,0 +1,8 @@
+{
+  "name": "rst-linter",
+  "args": [
+    "--fix",
+    "guide"
+  ],
+  "cwd": "/home/me/project/docs"
+}

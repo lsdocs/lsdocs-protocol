@@ -120,6 +120,10 @@ pub mod request {
         /// Markdown, while the plugin works on a request. The result is not
         /// normalized.
         HostParse = "host/parse", HostParseParams => ParseResult;
+        /// Host -> plugin. Runs one of the commands the plugin declared in
+        /// [`Capabilities::commands`], in a session of its own over the
+        /// `pipe` transport, so the plugin may use its stdin and stdout.
+        Command = "command", CommandParams => CommandResult;
     }
 }
 
@@ -355,6 +359,50 @@ pub struct Capabilities {
     /// ([`ParseParams::syntax`]), which turn them into `custom` nodes.
     #[serde(default, skip_serializing_if = "Defines::is_empty")]
     pub defines: Defines,
+    /// The command-line tools the plugin offers, run with
+    /// [`request::Command`] (`lsdocs <name> [args...]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<CommandSpec>,
+}
+
+/// A command-line tool a plugin offers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CommandSpec {
+    /// The command's name, as typed after `lsdocs`; see
+    /// [`valid_command_name`].
+    pub name: String,
+    /// What it does, in one line of plain text.
+    pub summary: String,
+}
+
+/// Whether `name` can name a command: `[a-z][a-z0-9-]*`.
+pub fn valid_command_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Params of [`request::Command`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CommandParams {
+    /// The command, one of the plugin's [`Capabilities::commands`].
+    pub name: String,
+    /// The arguments given after the command's name, untouched.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// The user's working directory, absolute. The plugin's own working
+    /// directory is still the project directory.
+    pub cwd: String,
+}
+
+/// Result of [`request::Command`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CommandResult {
+    /// The command's exit code.
+    pub exit_code: i32,
 }
 
 /// Syntax extensions: directives and roles that plugins give meaning to.
@@ -1612,6 +1660,47 @@ mod tests {
             serde_json::json!({"aliases": ["latest"]})
         );
         assert_eq!(json["output_dir"], "/site/out");
+    }
+
+    #[test]
+    fn command_round_trips() {
+        let params = CommandParams {
+            name: "rst-linter".into(),
+            args: vec!["--fix".into(), "docs".into()],
+            cwd: "/p/docs".into(),
+        };
+        let back: CommandParams = msgpack::decode(&msgpack::encode(&params).unwrap()).unwrap();
+        assert_eq!(back, params);
+        let json: CommandParams =
+            serde_json::from_value(serde_json::to_value(&params).unwrap()).unwrap();
+        assert_eq!(json, params);
+        let result = CommandResult { exit_code: 3 };
+        let back: CommandResult = msgpack::decode(&msgpack::encode(&result).unwrap()).unwrap();
+        assert_eq!(back, result);
+        assert_eq!(<request::Command as Request>::METHOD, "command");
+
+        let none = serde_json::to_value(Capabilities::default()).unwrap();
+        assert!(none.get("commands").is_none(), "{none}");
+        let caps = Capabilities {
+            commands: vec![CommandSpec {
+                name: "rst-linter".into(),
+                summary: "Lint reStructuredText files".into(),
+            }],
+            ..Capabilities::default()
+        };
+        let back: Capabilities = msgpack::decode(&msgpack::encode(&caps).unwrap()).unwrap();
+        assert_eq!(back, caps);
+    }
+
+    #[test]
+    fn command_names() {
+        assert!(valid_command_name("rst-linter"));
+        assert!(valid_command_name("a2"));
+        assert!(!valid_command_name("Rst"));
+        assert!(!valid_command_name("-x"));
+        assert!(!valid_command_name("2a"));
+        assert!(!valid_command_name(""));
+        assert!(!valid_command_name("a b"));
     }
 
     #[test]
