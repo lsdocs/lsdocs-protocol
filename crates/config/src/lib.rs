@@ -89,8 +89,8 @@ pub struct BuildSection {
     pub output_dir: Option<String>,
 }
 
-/// One `[[plugins]]` entry. Exactly one of `builtin`, `command` or `runtime`
-/// says how to run the plugin.
+/// One `[[plugins]]` entry. Exactly one of `builtin` or `command` says
+/// how to run the plugin.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -102,13 +102,6 @@ pub struct PluginEntry {
     pub builtin: Option<String>,
     /// Program and arguments to launch.
     pub command: Option<Vec<String>>,
-    /// Runtime to launch a script plugin with; needs `module` (Python) or
-    /// `entry` (Node).
-    pub runtime: Option<Runtime>,
-    /// Python module to run with `python -m`.
-    pub module: Option<String>,
-    /// Node.js entry script.
-    pub entry: Option<String>,
     /// How to talk to an out-of-process plugin. Defaults to `"stdio"`.
     pub transport: Option<Transport>,
     /// Glob patterns limiting which source files this plugin handles.
@@ -136,17 +129,6 @@ pub enum DefinitionRef {
     Directive(String),
     /// A role name, e.g. `ref`.
     Role(String),
-}
-
-/// Runtime for script plugins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum Runtime {
-    /// Run with `python -m <module>`.
-    Python,
-    /// Run with `node <entry>`.
-    Node,
 }
 
 /// Transport for out-of-process plugins.
@@ -231,26 +213,14 @@ pub enum Launch {
     },
 }
 
-/// What to launch for an out-of-process plugin.
+/// What to launch for an out-of-process plugin: a program and its
+/// arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Command {
-    /// A program and its arguments.
-    Program {
-        /// Program name or path.
-        program: String,
-        /// Arguments.
-        args: Vec<String>,
-    },
-    /// `python -m <module>`.
-    Python {
-        /// Module name.
-        module: String,
-    },
-    /// `node <entry>`.
-    Node {
-        /// Entry script path.
-        entry: String,
-    },
+pub struct Command {
+    /// Program name or path.
+    pub program: String,
+    /// Arguments.
+    pub args: Vec<String>,
 }
 
 impl Config {
@@ -337,25 +307,11 @@ impl Config {
 
 fn validate_plugin(entry: PluginEntry, at: &str, problems: &mut Vec<Problem>) -> Option<Plugin> {
     let start = problems.len();
-    let launchers = [
-        entry.builtin.is_some(),
-        entry.command.is_some(),
-        entry.runtime.is_some(),
-    ]
-    .into_iter()
-    .filter(|set| *set)
-    .count();
-    if launchers != 1 {
+    if entry.builtin.is_some() == entry.command.is_some() {
         problems.push(Problem::new(
             at,
-            "set exactly one of `builtin`, `command` or `runtime`",
+            "set exactly one of `builtin` or `command`",
         ));
-    }
-    if entry.module.is_some() && entry.runtime != Some(Runtime::Python) {
-        problems.push(Problem::new(at, "`module` needs `runtime = \"python\"`"));
-    }
-    if entry.entry.is_some() && entry.runtime != Some(Runtime::Node) {
-        problems.push(Problem::new(at, "`entry` needs `runtime = \"node\"`"));
     }
     if entry.builtin.is_some() && entry.transport.is_some() {
         problems.push(Problem::new(
@@ -374,7 +330,7 @@ fn validate_plugin(entry: PluginEntry, at: &str, problems: &mut Vec<Problem>) ->
         } else {
             let program = argv.remove(0);
             Some(Launch::External {
-                command: Command::Program {
+                command: Command {
                     program,
                     args: argv,
                 },
@@ -382,29 +338,7 @@ fn validate_plugin(entry: PluginEntry, at: &str, problems: &mut Vec<Problem>) ->
             })
         }
     } else {
-        match entry.runtime {
-            Some(Runtime::Python) => match entry.module {
-                Some(module) => Some(Launch::External {
-                    command: Command::Python { module },
-                    transport,
-                }),
-                None => {
-                    problems.push(Problem::new(at, "`runtime = \"python\"` needs `module`"));
-                    None
-                }
-            },
-            Some(Runtime::Node) => match entry.entry {
-                Some(entry) => Some(Launch::External {
-                    command: Command::Node { entry },
-                    transport,
-                }),
-                None => {
-                    problems.push(Problem::new(at, "`runtime = \"node\"` needs `entry`"));
-                    None
-                }
-            },
-            None => None,
-        }
+        None
     };
 
     if entry.options.is_some() {
@@ -603,8 +537,7 @@ builtin = "parser-myst"
 
 [[plugins]]
 name = "toc"
-runtime = "python"
-module = "my_toc"
+command = ["uv", "run", "my-toc"]
 files = ["guide/**"]
 
 [[plugins]]
@@ -654,8 +587,9 @@ transport = "pipe"
         assert_eq!(
             config.plugins[1].launch,
             Launch::External {
-                command: Command::Python {
-                    module: "my_toc".into()
+                command: Command {
+                    program: "uv".into(),
+                    args: vec!["run".into(), "my-toc".into()],
                 },
                 transport: Transport::Stdio,
             }
@@ -664,7 +598,7 @@ transport = "pipe"
         assert_eq!(
             config.plugins[2].launch,
             Launch::External {
-                command: Command::Program {
+                command: Command {
                     program: "render-html".into(),
                     args: vec!["--pretty".into()],
                 },
@@ -701,13 +635,12 @@ command = ["y"]
 
 [[plugins]]
 name = "a"
-runtime = "node"
+command = ["z"]
 
 [[plugins]]
 name = "c"
 builtin = "x"
 transport = "stdio"
-module = "m"
 "#,
         )
         .unwrap_err();
@@ -721,12 +654,29 @@ module = "m"
         assert_eq!(
             rendered,
             [
-                "plugins[0]: set exactly one of `builtin`, `command` or `runtime`",
+                "plugins[0]: set exactly one of `builtin` or `command`",
                 "plugins[1]: duplicate plugin name `a`",
-                "plugins[1]: `runtime = \"node\"` needs `entry`",
-                "plugins[2]: `module` needs `runtime = \"python\"`",
                 "plugins[2]: `transport` does not apply to builtin plugins, which run in-process",
             ]
+        );
+    }
+
+    #[test]
+    fn runtime_is_an_unknown_key() {
+        let err =
+            Config::from_toml("[[plugins]]\nname = \"toc\"\nruntime = \"python\"\n").unwrap_err();
+        assert!(
+            matches!(&err, ConfigError::Syntax(msg) if msg.contains("runtime")),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn entry_needs_builtin_or_command() {
+        let err = Config::from_toml("[[plugins]]\nname = \"p\"\n").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid config file:\n  plugins[0]: set exactly one of `builtin` or `command`"
         );
     }
 

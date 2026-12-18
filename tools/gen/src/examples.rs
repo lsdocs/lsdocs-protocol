@@ -13,13 +13,14 @@ use lsdocs_doctree::{
 };
 use lsdocs_protocol::{
     ArgumentSyntax, Builtins, CancelParams, Capabilities, CollectionItem, CollectionParams,
-    CompoundShape, ConfigInfo, ContentSyntax, Data, Defines, Definition, Diagnostic,
-    DiagnosticsParams, DirectiveSyntax, Empty, Entry, Field, Fix, Fragment, FragmentContext,
-    HookDecl, HookDocumentParams, HookDocumentResult, HookProjectParams, HookProjectResult,
-    HostParseParams, InitializeParams, InitializeResult, InitializedParams, LogLevel, LogParams,
-    NamedShape, OptionSpec, OptionSyntax, Origin, PROTOCOL_VERSION, ParseCapability, ParseParams,
-    ParseResult, ProgramInfo, ProgressParams, ProjectInfo, RenderCapability, RenderParams,
-    RenderResult, RoleSyntax, Scope, Severity, SiteInfo, Stage, Syntax, TextEdit, VersionRequest,
+    CommandParams, CommandResult, CommandSpec, CompoundShape, ConfigInfo, ContentSyntax, Data,
+    Defines, Definition, Diagnostic, DiagnosticsParams, DirectiveSyntax, Empty, Entry, Field, Fix,
+    Fragment, FragmentContext, HookDecl, HookDocumentParams, HookDocumentResult, HookProjectParams,
+    HookProjectResult, HostParseParams, InitializeParams, InitializeResult, InitializedParams,
+    LogLevel, LogParams, NamedShape, OptionSpec, OptionSyntax, Origin, PROTOCOL_VERSION,
+    ParseCapability, ParseParams, ParseResult, ProgramInfo, ProgressParams, ProjectInfo,
+    RenderCapability, RenderParams, RenderResult, RoleSyntax, Scope, Severity, SiteInfo, Stage,
+    Syntax, TextEdit, VersionRequest,
 };
 use serde_json::json;
 
@@ -317,6 +318,8 @@ pub struct Messages {
     pub host_parse_result: ParseResult,
     pub render_params: RenderParams,
     pub render_result: RenderResult,
+    pub command_params: CommandParams,
+    pub command_result: CommandResult,
     pub hook_document_params: HookDocumentParams,
     pub hook_document_result: HookDocumentResult,
     pub hook_project_params: HookProjectParams,
@@ -449,6 +452,10 @@ impl Messages {
                             is_override: false,
                         }],
                     },
+                    commands: vec![CommandSpec {
+                        name: "rst-linter".into(),
+                        summary: "Lint reStructuredText files".into(),
+                    }],
                 },
                 config_files: vec!["lsdocs/toc/settings.toml".into()],
             },
@@ -493,6 +500,12 @@ impl Messages {
                 diagnostics: vec![],
                 dependencies: vec![],
             },
+            command_params: CommandParams {
+                name: "rst-linter".into(),
+                args: vec!["--fix".into(), "guide".into()],
+                cwd: "/home/me/project/docs".into(),
+            },
+            command_result: CommandResult { exit_code: 0 },
             render_params: RenderParams {
                 document: doc.clone(),
                 format: "html".into(),

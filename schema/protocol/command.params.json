@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CommandParams",
+  "description": "Params of [`request::Command`].",
+  "type": "object",
+  "properties": {
+    "args": {
+      "description": "The arguments given after the command's name, untouched.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "cwd": {
+      "description": "The user's working directory, absolute. The plugin's own working\ndirectory is still the project directory.",
+      "type": "string"
+    },
+    "name": {
+      "description": "The command, one of the plugin's [`Capabilities::commands`].",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "cwd"
+  ]
+}

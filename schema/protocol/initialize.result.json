@@ -76,6 +76,13 @@
             "null"
           ]
         },
+        "commands": {
+          "description": "The command-line tools the plugin offers, run with\n[`request::Command`] (`lsdocs <name> [args...]`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommandSpec"
+          }
+        },
         "defines": {
           "description": "Node kinds, directives and roles the plugin defines. The host\npasses the resolved directives and roles to parsers\n([`ParseParams::syntax`]), which turn them into `custom` nodes.",
           "$ref": "#/$defs/Defines"
@@ -143,6 +150,24 @@
       "required": [
         "name",
         "shape"
+      ]
+    },
+    "CommandSpec": {
+      "description": "A command-line tool a plugin offers.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The command's name, as typed after `lsdocs`; see\n[`valid_command_name`].",
+          "type": "string"
+        },
+        "summary": {
+          "description": "What it does, in one line of plain text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "summary"
       ]
     },
     "CompoundShape": {

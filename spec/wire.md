@@ -1,7 +1,7 @@
 # lsdocs wire protocol
 
-Status: **release candidate, protocol version `1.0-rc.7`**. See
-[Versions](#versions) for what may still change.
+Status: **protocol version `0.8.0`**, before 1.0: a minor version may
+break, a patch version only adds (see [Versions](#versions)).
 
 This document describes the bytes exchanged between the lsdocs host and a
 plugin. It is enough to write a plugin in any language without the official
@@ -24,16 +24,21 @@ build, and writes the output.
 
 ## Versions
 
-The protocol version is `MAJOR.MINOR`, with `-rc.N` appended for a release
-candidate (`1.0-rc.7`). The host and the plugin each state theirs in the
-handshake; the host ends the session if they are not compatible:
+The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.8.0`). The host
+and the plugin each state theirs in the handshake, so each knows the
+other's; the host ends the session if they are not compatible, by the
+caret rule:
 
-- Two release versions are compatible if their major versions are equal.
-- A release candidate is compatible only with the very same version.
-  Anything may change between candidates; plugins built against one are
-  rebuilt for the next and for the release.
+- Before 1.0, two versions are compatible if their minor versions are
+  equal (`0.8.0` and `0.8.3`; not `0.8.0` and `0.9.0`).
+- From 1.0, two versions are compatible if their major versions are
+  equal.
 
-Within a major version, changes only add things older peers can ignore:
+A peer may speak a newer patch than the other: it learns the other's
+version at `initialize` and avoids what that version lacks, or ends the
+session with an error naming both versions.
+
+A patch version only adds things older peers can ignore:
 
 - new optional fields (receivers ignore fields they do not know, and treat
   a missing optional field as absent);
@@ -44,10 +49,18 @@ Within a major version, changes only add things older peers can ignore:
   know a type in a declared shape ends the session at `initialize` with
   an error naming it).
 
-These need a new major version: removing or renaming a method or field,
+These need a new minor version before 1.0, and a new major version
+after: removing or renaming a method or field,
 changing a field's type or meaning, making an optional field required,
 and adding a node kind to the document tree (older plugins would fail to
 decode it; plugin-specific content uses `custom` nodes instead).
+
+`0.8.0` replaced the release-candidate versions (`1.0-rc.N`, each
+compatible only with itself) with semver versions and the caret rule;
+added plugin commands (the `commands` capability and the `command`
+request; see [Commands](#commands)); and removed the `runtime`,
+`module` and `entry` keys of `[[plugins]]` entries (a Python or Node.js
+plugin is a `command`).
 
 `1.0-rc.7` added optional descriptions to directive, role and option
 declarations (see [Syntax extensions](#syntax-extensions)).
@@ -98,10 +111,11 @@ thing: `{ node = "custom:x" }`, `{ directive = "name" }` or
 Its settings are not there but in its own files under `.config/` (see
 [Configuration](#configuration)).
 
-`command` may be replaced by `runtime = "python"` with `module` (run as
-`python -m <module>`; the interpreter is `LSDOCS_PYTHON` if set) or
-`runtime = "node"` with `entry` (run as `node <entry>`; `LSDOCS_NODE` if
-set). First-party plugins use `builtin = "<name>"` and run inside the host.
+A plugin in any language is a `command`: a Python or Node.js plugin is
+started however its author or user likes, e.g. `["uv", "run",
+"my-plugin"]`, `["uvx", "lsdocs-parser-rst", "run-plugin"]` or `["npx",
+"my-plugin"]`. First-party plugins use `builtin = "<name>"` in place of
+`command` and run inside the host.
 
 The host starts the program with the project directory (where `lsdocs.toml`
 is) as its working directory. The plugin's stderr is passed through to the
@@ -191,6 +205,7 @@ Params and results are in `schema/protocol/<name>.params.json` and
 | `collection` | request | host -> plugin | `collection.params` | nil |
 | `render` | request | host -> plugin | `render.params` | `render.result` |
 | `host/parse` | request | plugin -> host | `host.parse.params` | `host.parse.result` |
+| `command` | request | host -> plugin | `command.params` | `command.result` |
 | `shutdown` | request | host -> plugin | none | nil |
 | `exit` | notification | host -> plugin | none | |
 | `$/cancel` | notification | either | `cancel.params` | |
@@ -213,6 +228,7 @@ capability the plugin does not have is omitted:
 | `max_concurrency` | | Most requests it handles at once. |
 | `cache` | | See [Caching](#caching). |
 | `defines` | `nodes`, `directives`, `roles` | Node kinds, directives and roles the plugin defines; see [Definitions and overrides](#definitions-and-overrides). |
+| `commands` | `name`, `summary` | The command-line tools the plugin offers; see [Commands](#commands). |
 
 ## Lifecycle
 
@@ -661,6 +677,29 @@ for `nav/tree`, and document hooks that read nothing it writes may pass it.
   within the hook's declared `writes`: declarations are input to the
   scheduler, and their accuracy is the plugin's responsibility. Entries
   are checked (see [Writes nobody reads](#writes-nobody-reads)).
+
+## Commands
+
+A plugin may offer command-line tools of its own, run as `lsdocs <name>
+[args...]`: everything after `<name>` is the command's, untouched. It
+lists them in the `commands` capability, each with a `name`
+(`[a-z][a-z0-9-]*`) and a `summary` (one line of plain text).
+
+The host runs a command in a session of its own, over the `pipe`
+transport only (a plugin that declares commands must support `pipe`),
+so the plugin's stdin, stdout and stderr stay the user's terminal and
+the plugin may use all three while the command runs. After
+`initialized`, the host sends one `command` request and nothing else:
+
+| Method | Params | Result |
+|---|---|---|
+| `command` | `{name, args, cwd}` | `{exit_code}` |
+
+`args` are the arguments after the command's name; `cwd` is the user's
+working directory, absolute (the plugin's own working directory is
+still the project directory). The result's `exit_code` is the
+command's, and the host exits with it. A name the plugin does not offer
+is error -32602. The host then sends `shutdown` and `exit`.
 
 ## Document shape
 

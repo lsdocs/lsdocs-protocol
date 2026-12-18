@@ -37,21 +37,28 @@ pub mod shape;
 use lsdocs_doctree::{Document, Metadata, Span, Value};
 pub use shape::{CompoundShape, Field, NamedShape, Shape};
 
-/// Protocol version spoken by this crate: `MAJOR.MINOR`, with `-rc.N` for
-/// a release candidate. See [`compatible`] and "Versions" in
-/// `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "1.0-rc.7";
+/// Protocol version spoken by this crate, a semver `MAJOR.MINOR.PATCH`.
+/// See [`compatible`] and "Versions" in `spec/wire.md`.
+pub const PROTOCOL_VERSION: &str = "0.8.0";
 
-/// Whether peers speaking protocol versions `a` and `b` can talk: the same
-/// major version, and, if either is a release candidate, the very same
-/// version. Minor versions only add things older peers can ignore.
+/// Whether peers speaking protocol versions `a` and `b` can talk, by the
+/// caret rule: the same minor version before 1.0 (`0.8.0` and `0.8.3`),
+/// the same major version after. Patch versions only add things older
+/// peers can ignore. A version that is not `MAJOR.MINOR.PATCH` is
+/// compatible with nothing.
 pub fn compatible(a: &str, b: &str) -> bool {
-    let major = |v: &str| v.split(['.', '-']).next().map(str::to_owned);
-    let prerelease = |v: &str| v.contains('-');
-    if prerelease(a) || prerelease(b) {
-        return a == b;
+    fn parse(v: &str) -> Option<(u64, u64)> {
+        let mut parts = v.split('.');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next()?.parse().ok()?;
+        let _patch: u64 = parts.next()?.parse().ok()?;
+        parts.next().is_none().then_some((major, minor))
     }
-    major(a).is_some_and(|m| !m.is_empty() && major(b) == Some(m))
+    match (parse(a), parse(b)) {
+        (Some((0, a_minor)), Some((0, b_minor))) => a_minor == b_minor,
+        (Some((a_major, _)), Some((b_major, _))) => a_major != 0 && a_major == b_major,
+        _ => false,
+    }
 }
 
 /// A request: a message that expects a response.
@@ -113,6 +120,10 @@ pub mod request {
         /// Markdown, while the plugin works on a request. The result is not
         /// normalized.
         HostParse = "host/parse", HostParseParams => ParseResult;
+        /// Host -> plugin. Runs one of the commands the plugin declared in
+        /// [`Capabilities::commands`], in a session of its own over the
+        /// `pipe` transport, so the plugin may use its stdin and stdout.
+        Command = "command", CommandParams => CommandResult;
     }
 }
 
@@ -235,7 +246,7 @@ pub struct SiteInfo {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InitializeParams {
-    /// Protocol version the host speaks, e.g. `"1.0"`.
+    /// Protocol version the host speaks, e.g. `"0.8.0"`.
     pub protocol_version: String,
     /// The host.
     pub host: ProgramInfo,
@@ -348,6 +359,50 @@ pub struct Capabilities {
     /// ([`ParseParams::syntax`]), which turn them into `custom` nodes.
     #[serde(default, skip_serializing_if = "Defines::is_empty")]
     pub defines: Defines,
+    /// The command-line tools the plugin offers, run with
+    /// [`request::Command`] (`lsdocs <name> [args...]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<CommandSpec>,
+}
+
+/// A command-line tool a plugin offers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CommandSpec {
+    /// The command's name, as typed after `lsdocs`; see
+    /// [`valid_command_name`].
+    pub name: String,
+    /// What it does, in one line of plain text.
+    pub summary: String,
+}
+
+/// Whether `name` can name a command: `[a-z][a-z0-9-]*`.
+pub fn valid_command_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Params of [`request::Command`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CommandParams {
+    /// The command, one of the plugin's [`Capabilities::commands`].
+    pub name: String,
+    /// The arguments given after the command's name, untouched.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// The user's working directory, absolute. The plugin's own working
+    /// directory is still the project directory.
+    pub cwd: String,
+}
+
+/// Result of [`request::Command`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CommandResult {
+    /// The command's exit code.
+    pub exit_code: i32,
 }
 
 /// Syntax extensions: directives and roles that plugins give meaning to.
@@ -1608,6 +1663,47 @@ mod tests {
     }
 
     #[test]
+    fn command_round_trips() {
+        let params = CommandParams {
+            name: "rst-linter".into(),
+            args: vec!["--fix".into(), "docs".into()],
+            cwd: "/p/docs".into(),
+        };
+        let back: CommandParams = msgpack::decode(&msgpack::encode(&params).unwrap()).unwrap();
+        assert_eq!(back, params);
+        let json: CommandParams =
+            serde_json::from_value(serde_json::to_value(&params).unwrap()).unwrap();
+        assert_eq!(json, params);
+        let result = CommandResult { exit_code: 3 };
+        let back: CommandResult = msgpack::decode(&msgpack::encode(&result).unwrap()).unwrap();
+        assert_eq!(back, result);
+        assert_eq!(<request::Command as Request>::METHOD, "command");
+
+        let none = serde_json::to_value(Capabilities::default()).unwrap();
+        assert!(none.get("commands").is_none(), "{none}");
+        let caps = Capabilities {
+            commands: vec![CommandSpec {
+                name: "rst-linter".into(),
+                summary: "Lint reStructuredText files".into(),
+            }],
+            ..Capabilities::default()
+        };
+        let back: Capabilities = msgpack::decode(&msgpack::encode(&caps).unwrap()).unwrap();
+        assert_eq!(back, caps);
+    }
+
+    #[test]
+    fn command_names() {
+        assert!(valid_command_name("rst-linter"));
+        assert!(valid_command_name("a2"));
+        assert!(!valid_command_name("Rst"));
+        assert!(!valid_command_name("-x"));
+        assert!(!valid_command_name("2a"));
+        assert!(!valid_command_name(""));
+        assert!(!valid_command_name("a b"));
+    }
+
+    #[test]
     fn output_prefix_is_an_optional_capability() {
         let caps = Capabilities {
             output_prefix: Some("2.1".into()),
@@ -1687,14 +1783,18 @@ mod tests {
     }
 
     #[test]
-    fn versions_are_compatible_within_a_major_version() {
-        use super::compatible;
-        assert!(compatible("1.0", "1.3"));
-        assert!(!compatible("1.0", "2.0"));
-        assert!(compatible("1.0-rc.0", "1.0-rc.0"));
-        assert!(!compatible("1.0-rc.0", "1.0-rc.1"));
-        assert!(!compatible("1.0-rc.0", "1.0"));
-        assert!(!compatible("", ""));
+    fn compatible_follows_the_caret_rule() {
+        use super::{PROTOCOL_VERSION, compatible};
+        assert!(compatible("0.8.0", "0.8.3"));
+        assert!(compatible("0.8.3", "0.8.0"));
+        assert!(!compatible("0.8.0", "0.9.0"));
+        assert!(!compatible("0.8.0", "1.0.0"));
+        assert!(compatible("1.2.0", "1.0.5"));
+        assert!(!compatible("1.0.0", "2.0.0"));
+        assert!(!compatible("1.0-rc.7", "0.8.0"));
+        assert!(!compatible("", "0.8.0"));
+        assert!(!compatible("0.8", "0.8.0"));
+        assert_eq!(PROTOCOL_VERSION, "0.8.0");
     }
 
     use super::*;
@@ -1934,11 +2034,6 @@ mod tests {
     }
 
     #[test]
-    fn version_is_rc6() {
-        assert_eq!(PROTOCOL_VERSION, "1.0-rc.7");
-    }
-
-    #[test]
     fn stage_wire_names_and_order() {
         use Stage::*;
         let names: Vec<String> = [Generate, Draft, Edit, Layout, Index, Audit]
@@ -2150,7 +2245,7 @@ mod tests {
     #[test]
     fn initialize_sends_the_stash() {
         let p: InitializeParams = serde_json::from_value(serde_json::json!({
-            "protocol_version": "1.0-rc.4",
+            "protocol_version": "0.8.0",
             "host": {"name": "lsdocs", "version": "0"},
             "stash": "/p/.lsdocs-cache/stash/icons"}))
         .unwrap();
