@@ -106,7 +106,7 @@
       ]
     },
     "PluginEntry": {
-      "description": "One `[[plugins]]` entry. Exactly one of `builtin`, `command` or `runtime`\nsays how to run the plugin.",
+      "description": "One `[[plugins]]` entry. Exactly one of `builtin` or `command` says\nhow to run the plugin.",
       "type": "object",
       "properties": {
         "builtin": {
@@ -126,13 +126,6 @@
             "type": "string"
           }
         },
-        "entry": {
-          "description": "Node.js entry script.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "files": {
           "description": "Glob patterns limiting which source files this plugin handles.",
           "type": [
@@ -142,13 +135,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "module": {
-          "description": "Python module to run with `python -m`.",
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "name": {
           "description": "Unique name used in logs and diagnostics.",
@@ -166,17 +152,6 @@
           "items": {
             "$ref": "#/$defs/DefinitionRef"
           }
-        },
-        "runtime": {
-          "description": "Runtime to launch a script plugin with; needs `module` (Python) or\n`entry` (Node).",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Runtime"
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
         "transport": {
           "description": "How to talk to an out-of-process plugin. Defaults to `\"stdio\"`.",
@@ -215,21 +190,6 @@
         }
       },
       "additionalProperties": false
-    },
-    "Runtime": {
-      "description": "Runtime for script plugins.",
-      "oneOf": [
-        {
-          "description": "Run with `python -m <module>`.",
-          "type": "string",
-          "const": "python"
-        },
-        {
-          "description": "Run with `node <entry>`.",
-          "type": "string",
-          "const": "node"
-        }
-      ]
     },
     "SiteSection": {
       "description": "The `[site]` table.",

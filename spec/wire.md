@@ -111,10 +111,11 @@ thing: `{ node = "custom:x" }`, `{ directive = "name" }` or
 Its settings are not there but in its own files under `.config/` (see
 [Configuration](#configuration)).
 
-`command` may be replaced by `runtime = "python"` with `module` (run as
-`python -m <module>`; the interpreter is `LSDOCS_PYTHON` if set) or
-`runtime = "node"` with `entry` (run as `node <entry>`; `LSDOCS_NODE` if
-set). First-party plugins use `builtin = "<name>"` and run inside the host.
+A plugin in any language is a `command`: a Python or Node.js plugin is
+started however its author or user likes, e.g. `["uv", "run",
+"my-plugin"]`, `["uvx", "lsdocs-parser-rst", "run-plugin"]` or `["npx",
+"my-plugin"]`. First-party plugins use `builtin = "<name>"` in place of
+`command` and run inside the host.
 
 The host starts the program with the project directory (where `lsdocs.toml`
 is) as its working directory. The plugin's stderr is passed through to the
