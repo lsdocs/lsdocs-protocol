@@ -17,9 +17,9 @@ use lsdocs_protocol::{
     DiagnosticsParams, DirectiveSyntax, Empty, Entry, Field, Fix, Fragment, FragmentContext,
     HookDecl, HookDocumentParams, HookDocumentResult, HookProjectParams, HookProjectResult,
     HostParseParams, InitializeParams, InitializeResult, InitializedParams, LogLevel, LogParams,
-    NamedShape, OptionSyntax, Origin, PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult,
-    ProgramInfo, ProgressParams, ProjectInfo, RenderCapability, RenderParams, RenderResult,
-    RoleSyntax, Scope, Severity, SiteInfo, Stage, Syntax, TextEdit, VersionRequest,
+    NamedShape, OptionSpec, OptionSyntax, Origin, PROTOCOL_VERSION, ParseCapability, ParseParams,
+    ParseResult, ProgramInfo, ProgressParams, ProjectInfo, RenderCapability, RenderParams,
+    RenderResult, RoleSyntax, Scope, Severity, SiteInfo, Stage, Syntax, TextEdit, VersionRequest,
 };
 use serde_json::json;
 
@@ -444,6 +444,7 @@ impl Messages {
                         roles: vec![Definition {
                             syntax: RoleSyntax {
                                 name: "py:*".into(),
+                                ..RoleSyntax::default()
                             },
                             is_override: false,
                         }],
@@ -611,10 +612,24 @@ fn example_syntax() -> Syntax {
             required_arguments: 1,
             final_argument_whitespace: true,
             argument: ArgumentSyntax::Text,
-            options: [("class".to_owned(), OptionSyntax::Value)].into(),
+            options: [
+                ("class".to_owned(), OptionSyntax::Value.into()),
+                (
+                    "hidden".to_owned(),
+                    OptionSpec {
+                        kind: OptionSyntax::Flag,
+                        description: Some("Leave the note out of the page.".into()),
+                    },
+                ),
+            ]
+            .into(),
             content: ContentSyntax::Blocks,
+            description: Some("The version in which a feature was added.".into()),
             ..DirectiveSyntax::default()
         }],
-        roles: vec![RoleSyntax { name: "kbd".into() }],
+        roles: vec![RoleSyntax {
+            name: "kbd".into(),
+            description: Some("A key or a key combination.".into()),
+        }],
     }
 }

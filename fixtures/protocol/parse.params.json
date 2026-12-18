@@ -8,14 +8,20 @@
         "required_arguments": 1,
         "final_argument_whitespace": true,
         "options": {
-          "class": "value"
+          "class": "value",
+          "hidden": {
+            "kind": "flag",
+            "description": "Leave the note out of the page."
+          }
         },
-        "content": "blocks"
+        "content": "blocks",
+        "description": "The version in which a feature was added."
       }
     ],
     "roles": [
       {
-        "name": "kbd"
+        "name": "kbd",
+        "description": "A key or a key combination."
       }
     ]
   }
