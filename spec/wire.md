@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **protocol version `0.8.0`**, before 1.0: a minor version may
+Status: **protocol version `0.9.0`**, before 1.0: a minor version may
 break, a patch version only adds (see [Versions](#versions)).
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -24,7 +24,7 @@ build, and writes the output.
 
 ## Versions
 
-The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.8.0`). The host
+The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.9.0`). The host
 and the plugin each state theirs in the handshake, so each knows the
 other's; the host ends the session if they are not compatible, by the
 caret rule:
@@ -54,6 +54,9 @@ after: removing or renaming a method or field,
 changing a field's type or meaning, making an optional field required,
 and adding a node kind to the document tree (older plugins would fail to
 decode it; plugin-specific content uses `custom` nodes instead).
+
+`0.9.0` replaced `origin.lines` with `origin.spans` (see
+[Fragments](#fragments)), which can map a placeholder within a line.
 
 `0.8.0` replaced the release-candidate versions (`1.0-rc.N`, each
 compatible only with itself) with semver versions and the caret rule;
@@ -780,11 +783,23 @@ relative to the text; the caller, who knows where the text sits in its
 own document, remaps them.
 
 Text that is not contiguous in `origin.source` (a doc comment, its
-comment markers and indentation removed) carries `origin.lines`: for
-each line of the text, the byte offset in `origin.source` where that
-line's text starts. A span end at text offset `o` on line `i` then maps
-to `lines[i] + o - (start of line i in the text)`, each end on its own;
-an end past the last mapped line maps to the end of that line's text.
+comment markers and indentation removed, and constructs its extractor
+took out replaced by placeholders) carries `origin.spans`: pairs
+`{text, source}` of spans (`start`, `end`), a run of the text and the
+bytes of `origin.source` it comes from, sorted by `text.start` and not
+overlapping; `origin.offset` is then unused. Each end of a span maps on
+its own:
+
+- a start at text offset `o` maps through the pair with
+  `text.start <= o < text.end`, an end through the pair with
+  `text.start < o <= text.end`;
+- where the pair's two spans have the same length, `o` maps to
+  `source.start + o - text.start`; else (a placeholder for a longer
+  construct) a start maps to `source.start` and an end to `source.end`;
+- an end past the last pair, with only whitespace in the text after it,
+  maps to that pair's `source.end`;
+- any other offset is unmapped, and the diagnostic has no span.
+
 Fixes of such diagnostics are dropped: their edits would need the
 removed markers back.
 

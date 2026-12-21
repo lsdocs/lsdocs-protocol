@@ -39,10 +39,10 @@ pub use shape::{CompoundShape, Field, NamedShape, Shape};
 
 /// Protocol version spoken by this crate, a semver `MAJOR.MINOR.PATCH`.
 /// See [`compatible`] and "Versions" in `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "0.8.0";
+pub const PROTOCOL_VERSION: &str = "0.9.0";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk, by the
-/// caret rule: the same minor version before 1.0 (`0.8.0` and `0.8.3`),
+/// caret rule: the same minor version before 1.0 (`0.9.0` and `0.9.3`),
 /// the same major version after. Patch versions only add things older
 /// peers can ignore. A version that is not `MAJOR.MINOR.PATCH` is
 /// compatible with nothing.
@@ -246,7 +246,7 @@ pub struct SiteInfo {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InitializeParams {
-    /// Protocol version the host speaks, e.g. `"0.8.0"`.
+    /// Protocol version the host speaks, e.g. `"0.9.0"`.
     pub protocol_version: String,
     /// The host.
     pub host: ProgramInfo,
@@ -969,13 +969,28 @@ pub struct Origin {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub offset: u32,
     /// For text not contiguous in `source` (a doc comment without its
-    /// markers and indentation): for each line of the text, the byte
-    /// offset in `source` where that line's text starts. A span end at
-    /// text offset `o` on line `i` maps to `lines[i]` plus `o` minus the
-    /// line's start in the text; `offset` is then unused. Empty: the text
-    /// is contiguous at `offset`.
+    /// markers and indentation, with placeholders for the constructs its
+    /// extractor took out): pairs of a span of the text and the span of
+    /// `source` it comes from, sorted by `text.start` and not overlapping.
+    /// `offset` is then unused. An offset inside a pair's `text` maps by
+    /// its distance from `text.start` where the two spans have the same
+    /// length, else to `source.start` (a placeholder standing for a
+    /// longer construct); a span's end at `text.end` maps to `source.end`.
+    /// An offset in no pair is unmapped. Empty: the text is contiguous at
+    /// `offset`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub lines: Vec<u32>,
+    pub spans: Vec<OriginSpan>,
+}
+
+/// One run of fragment text and where it comes from (see
+/// [`Origin::spans`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct OriginSpan {
+    /// Byte offsets in the fragment text.
+    pub text: Span,
+    /// Byte offsets in [`Origin::source`].
+    pub source: Span,
 }
 
 /// Parameters of [`request::HostParse`].
@@ -1564,18 +1579,21 @@ mod tests {
     }
 
     #[test]
-    fn origin_lines_round_trip() {
+    fn origin_spans_round_trip() {
         let mapped = Origin {
             source: "a.py".into(),
             offset: 0,
-            lines: vec![10, 25],
+            spans: vec![OriginSpan {
+                text: Span::new(0, 5),
+                source: Span::new(10, 15),
+            }],
         };
         let bytes = msgpack::encode(&mapped).unwrap();
         assert_eq!(msgpack::decode::<Origin>(&bytes).unwrap(), mapped);
         let shifted = Origin {
             source: "a.py".into(),
             offset: 3,
-            lines: vec![],
+            spans: vec![],
         };
         assert_eq!(
             serde_json::to_value(&shifted).unwrap(),
@@ -1785,7 +1803,7 @@ mod tests {
     #[test]
     fn compatible_follows_the_caret_rule() {
         use super::{PROTOCOL_VERSION, compatible};
-        assert!(compatible("0.8.0", "0.8.3"));
+        assert!(compatible("0.9.0", "0.9.2"));
         assert!(compatible("0.8.3", "0.8.0"));
         assert!(!compatible("0.8.0", "0.9.0"));
         assert!(!compatible("0.8.0", "1.0.0"));
@@ -1794,7 +1812,7 @@ mod tests {
         assert!(!compatible("1.0-rc.7", "0.8.0"));
         assert!(!compatible("", "0.8.0"));
         assert!(!compatible("0.8", "0.8.0"));
-        assert_eq!(PROTOCOL_VERSION, "0.8.0");
+        assert_eq!(PROTOCOL_VERSION, "0.9.0");
     }
 
     use super::*;
