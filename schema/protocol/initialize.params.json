@@ -22,7 +22,7 @@
       "default": {}
     },
     "protocol_version": {
-      "description": "Protocol version the host speaks, e.g. `\"0.8.0\"`.",
+      "description": "Protocol version the host speaks, e.g. `\"0.9.0\"`.",
       "type": "string"
     },
     "site": {

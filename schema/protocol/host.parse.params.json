@@ -82,15 +82,6 @@
       "description": "Where parsed text comes from, for diagnostics: a file other than the\ndocument being parsed (an included file, a doc comment's source file),\nor a place inside it.",
       "type": "object",
       "properties": {
-        "lines": {
-          "description": "For text not contiguous in `source` (a doc comment without its\nmarkers and indentation): for each line of the text, the byte\noffset in `source` where that line's text starts. A span end at\ntext offset `o` on line `i` maps to `lines[i]` plus `o` minus the\nline's start in the text; `offset` is then unused. Empty: the text\nis contiguous at `offset`.",
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 0
-          }
-        },
         "offset": {
           "description": "Byte offset of the text in `source`. Diagnostic spans are this plus\nthe span in the text; node spans stay relative to the text.",
           "type": "integer",
@@ -100,10 +91,57 @@
         "source": {
           "description": "The file the text comes from, as a [`Diagnostic`]'s `source` names\nit: relative to the source directory, or absolute for a file outside\nit (a doc comment's source file). Diagnostics about the text name it\nas their `source`.",
           "type": "string"
+        },
+        "spans": {
+          "description": "For text not contiguous in `source` (a doc comment without its\nmarkers and indentation, with placeholders for the constructs its\nextractor took out): pairs of a span of the text and the span of\n`source` it comes from, sorted by `text.start` and not overlapping.\n`offset` is then unused. An offset inside a pair's `text` maps by\nits distance from `text.start` where the two spans have the same\nlength, else to `source.start` (a placeholder standing for a\nlonger construct); a span's end at `text.end` maps to `source.end`.\nAn offset in no pair is unmapped. Empty: the text is contiguous at\n`offset`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OriginSpan"
+          }
         }
       },
       "required": [
         "source"
+      ]
+    },
+    "OriginSpan": {
+      "description": "One run of fragment text and where it comes from (see\n[`Origin::spans`]).",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Byte offsets in [`Origin::source`].",
+          "$ref": "#/$defs/Span"
+        },
+        "text": {
+          "description": "Byte offsets in the fragment text.",
+          "$ref": "#/$defs/Span"
+        }
+      },
+      "required": [
+        "text",
+        "source"
+      ]
+    },
+    "Span": {
+      "description": "A byte range within the document's source text.\n\nOffsets count UTF-8 bytes from the start of the source, and `end` is\nexclusive. The source file is the enclosing [`Document::source`].",
+      "type": "object",
+      "properties": {
+        "end": {
+          "description": "Offset one past the last byte.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "description": "Offset of the first byte.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "start",
+        "end"
       ]
     }
   }
