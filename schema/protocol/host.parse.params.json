@@ -60,6 +60,13 @@
           "description": "What kind of nodes to return.",
           "$ref": "#/$defs/FragmentContext",
           "default": "block"
+        },
+        "dialect_preset": {
+          "description": "The preset of the parser's rules the text is written for, by a name\nthe sender and the parser agree on, e.g. `\"doxygen\"`: the parser\nadds the preset's rules to its own. A parser without a preset of\nthat name ignores it.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },
