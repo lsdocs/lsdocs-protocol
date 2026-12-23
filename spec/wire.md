@@ -426,8 +426,8 @@ Conventions by stage:
 
 | Stage | `early` | `normal` | `late` and after |
 |---|---|---|---|
-| `generate` | inputs a generator needs (scanning the source pages) | generators | collectors of every generated page |
-| `draft` | | expanding placeholders | hooks that read what the expansions produced |
+| `generate` | inputs a generator needs (scanning the source pages) | generators | |
+| `draft` | | expanding placeholders | hooks that read what the expansions produced: collectors of what pages hold, then late pages made from it |
 | `edit` | rewriting content (roles and directives into nodes) | | reading final text (titles, headings, inventories), then resolving references against what was collected |
 | `layout` | | presentation | |
 
