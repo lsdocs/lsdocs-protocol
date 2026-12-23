@@ -4,7 +4,8 @@
   "source": "api/lsdocs.md",
   "text": "Builds the *site*.",
   "fragment": {
-    "context": "block"
+    "context": "block",
+    "dialect_preset": "doxygen"
   },
   "origin": {
     "source": "/home/me/my-docs/src/lib.rs",

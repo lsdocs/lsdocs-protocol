@@ -74,7 +74,7 @@ These are what other languages rely on; breaking them breaks plugins.
 - Document nodes are internally tagged: `{"type": "heading", ...}`.
 - Binary data is msgpack `bin` (`serde_bytes`). No msgpack `ext` types.
 - msgpack-rpc params are an argument array: `[]` or `[params]`.
-- `PROTOCOL_VERSION` is a semver version (`"0.9.0"`), compatible by the
+- `PROTOCOL_VERSION` is a semver version (`"0.9.1"`), compatible by the
   caret rule (`compatible`): additive changes bump the patch version;
   anything else bumps the minor version before 1.0, the major after.
 

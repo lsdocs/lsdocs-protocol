@@ -478,6 +478,7 @@ impl Messages {
                 text: "Builds the *site*.".into(),
                 fragment: Some(Fragment {
                     context: FragmentContext::Block,
+                    dialect_preset: Some("doxygen".into()),
                 }),
                 origin: Some(Origin {
                     source: "/home/me/my-docs/src/lib.rs".into(),

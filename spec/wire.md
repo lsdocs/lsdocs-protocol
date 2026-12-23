@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **protocol version `0.9.0`**, before 1.0: a minor version may
+Status: **protocol version `0.9.1`**, before 1.0: a minor version may
 break, a patch version only adds (see [Versions](#versions)).
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -24,7 +24,7 @@ build, and writes the output.
 
 ## Versions
 
-The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.9.0`). The host
+The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.9.1`). The host
 and the plugin each state theirs in the handshake, so each knows the
 other's; the host ends the session if they are not compatible, by the
 caret rule:
@@ -57,6 +57,7 @@ decode it; plugin-specific content uses `custom` nodes instead).
 
 `0.9.0` replaced `origin.lines` with `origin.spans` (see
 [Fragments](#fragments)), which can map a placeholder within a line.
+`0.9.1` added `fragment.dialect_preset`.
 
 `0.8.0` replaced the release-candidate versions (`1.0-rc.N`, each
 compatible only with itself) with semver versions and the caret rule;
@@ -775,6 +776,12 @@ read). `fragment.context` says which nodes:
   the top level), the others at the same distance from it, none past 6.
 - `"inline"`: inline nodes only. A parser that can only make blocks
   returns the children of the one paragraph it made.
+
+`fragment.dialect_preset`, if present, names a preset of the parser's
+rules the text is written for (`"doxygen"`): the parser adds the preset's
+rules to its own. The names are for the sender and the parser to agree
+on; a parser without a preset of that name ignores the field. The host
+passes it on as it is.
 
 The host does not normalize a fragment's ids or link targets; that
 happens on the document it ends up in.

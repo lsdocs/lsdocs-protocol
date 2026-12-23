@@ -39,7 +39,7 @@ pub use shape::{CompoundShape, Field, NamedShape, Shape};
 
 /// Protocol version spoken by this crate, a semver `MAJOR.MINOR.PATCH`.
 /// See [`compatible`] and "Versions" in `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "0.9.0";
+pub const PROTOCOL_VERSION: &str = "0.9.1";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk, by the
 /// caret rule: the same minor version before 1.0 (`0.9.0` and `0.9.3`),
@@ -937,6 +937,12 @@ pub struct Fragment {
     /// What kind of nodes to return.
     #[serde(default)]
     pub context: FragmentContext,
+    /// The preset of the parser's rules the text is written for, by a name
+    /// the sender and the parser agree on, e.g. `"doxygen"`: the parser
+    /// adds the preset's rules to its own. A parser without a preset of
+    /// that name ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialect_preset: Option<String>,
 }
 
 /// What kind of nodes a fragment parse returns.
@@ -1812,7 +1818,7 @@ mod tests {
         assert!(!compatible("1.0-rc.7", "0.8.0"));
         assert!(!compatible("", "0.8.0"));
         assert!(!compatible("0.8", "0.8.0"));
-        assert_eq!(PROTOCOL_VERSION, "0.9.0");
+        assert_eq!(PROTOCOL_VERSION, "0.9.1");
     }
 
     use super::*;
@@ -1953,6 +1959,7 @@ mod tests {
 
         let fragment: Fragment = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!(fragment.context, FragmentContext::Block);
+        assert_eq!(fragment.dialect_preset, None);
         let origin: Origin =
             serde_json::from_value(serde_json::json!({"source": "/a.rs"})).unwrap();
         assert_eq!(origin.offset, 0);
@@ -1962,10 +1969,19 @@ mod tests {
         );
         let inline = Fragment {
             context: FragmentContext::Inline,
+            ..Fragment::default()
         };
         assert_eq!(
             serde_json::to_value(inline).unwrap(),
             serde_json::json!({"context": "inline"})
+        );
+        let doxygen = Fragment {
+            dialect_preset: Some("doxygen".into()),
+            ..Fragment::default()
+        };
+        assert_eq!(
+            serde_json::to_value(doxygen).unwrap(),
+            serde_json::json!({"context": "block", "dialect_preset": "doxygen"})
         );
     }
 
