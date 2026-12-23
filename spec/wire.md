@@ -727,7 +727,9 @@ hook or renderer works with any parser:
   - An id the author wrote twice in one document is a `duplicate-id`
     warning.
   - The host gives ids again after each hook that writes sections or
-    headings, for those without an id. Ids already given do not change.
+    headings, for those without an id. Ids already given do not change:
+    one the hook brought that the document already has is a `duplicate-id`
+    warning too.
 - The host also sets `target` on links without one whose `url` is a
   relative path to a parsed document (`target.document`, plus
   `target.anchor` from any `#fragment`) or a bare `#fragment`
