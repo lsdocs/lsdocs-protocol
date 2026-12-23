@@ -260,8 +260,8 @@ capability the plugin does not have is omitted:
    3. The hooks of the stages `generate`, `draft`, `edit` and `layout`, in
       the order of the build graph and as it allows in parallel, by
       `hook/document` and `hook/project` (see [Hooks](#hooks) and
-      [Running the graph](#running-the-graph)). Link targets are set
-      again after a hook that writes links.
+      [Running the graph](#running-the-graph)). Ids and link targets
+      are set again after a hook that writes sections or links.
    4. Every `pending_reference` still in a document is replaced by its
       children (or by its `target` text when it has none), with a
       `missing-reference` warning. Then every `directive` and `role` node
@@ -641,7 +641,9 @@ without any prefix, so a plugin can read what earlier builds left there.
   A generated document whose path is taken (or not a safe relative
   path) is an error.
 - **Normalization.** Link targets are set again after a hook that writes
-  `{"node": "link"}` (or `{"node": "*"}`), not after every hook.
+  `{"node": "link"}` (or `{"node": "*"}`), not after every hook. So are
+  ids, after one that writes `{"node": "section"}` or
+  `{"node": "heading"}` (or `{"node": "*"}`).
 - **Missing references** and unhandled `directive` and `role` nodes are
   reported after the last hook before render.
 - **Determinism.** Results and diagnostics are gathered in graph order,
@@ -724,6 +726,8 @@ hook or renderer works with any parser:
     appended, the first free one winning, in document order.
   - An id the author wrote twice in one document is a `duplicate-id`
     warning.
+  - The host gives ids again after each hook that writes sections or
+    headings, for those without an id. Ids already given do not change.
 - The host also sets `target` on links without one whose `url` is a
   relative path to a parsed document (`target.document`, plus
   `target.anchor` from any `#fragment`) or a bare `#fragment`
