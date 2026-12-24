@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "dependencies": {
-      "description": "Files the result depends on, as in [`ParseResult::dependencies`].",
+      "description": "Files and directories the result depends on, as in\n[`ParseResult::dependencies`].",
       "type": "array",
       "items": {
         "type": "string"

@@ -1027,11 +1027,13 @@ entries; files in a stash outlive the build, so a reused result that
 names one still finds it.
 
 Results of `parse`, `hook/document` and `hook/project` may list
-`dependencies`: files they depend on besides the request (included files, the source code of generated pages),
-as absolute paths or relative to the project directory. A cached result is
-reused only while each is unchanged (one that was missing must still be
-missing), and `lsdocs serve` rebuilds when one changes, even outside the
-project directory.
+`dependencies`: files they depend on besides the request (included files,
+the source code of generated pages), as absolute paths or relative to the
+project directory. A cached result is reused only while each is unchanged
+(one that was missing must still be missing), and `lsdocs serve` rebuilds
+when one changes, even outside the project directory. A directory among
+them stands for the list of what is directly in it: it changes when an
+entry is added or removed, not when the content of a file in it does.
 
 ## Example session
 

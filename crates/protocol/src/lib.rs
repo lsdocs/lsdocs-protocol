@@ -1038,7 +1038,9 @@ pub struct ParseResult {
     /// (`project.root`), with `/` separators. A cached result is only reused
     /// while they are unchanged (a file that did not exist must still not
     /// exist), and `lsdocs serve` rebuilds when they change. List files
-    /// looked for but missing too.
+    /// looked for but missing too. A directory stands for the list of what
+    /// is directly in it: it changes when an entry is added or removed, not
+    /// when the content of a file in it does.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dependencies: Vec<String>,
 }
@@ -1122,7 +1124,8 @@ pub struct HookDocumentResult {
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
-    /// Files the result depends on, as in [`ParseResult::dependencies`].
+    /// Files and directories the result depends on, as in
+    /// [`ParseResult::dependencies`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dependencies: Vec<String>,
 }
@@ -1152,7 +1155,8 @@ pub struct HookProjectResult {
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
-    /// Files the result depends on, as in [`ParseResult::dependencies`].
+    /// Files and directories the result depends on, as in
+    /// [`ParseResult::dependencies`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dependencies: Vec<String>,
 }
