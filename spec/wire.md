@@ -776,8 +776,14 @@ in one of them has a `source`, the file's index in that list, from 0.
 - A plugin that returns a document it was sent keeps `sources` and each
   span's `source`. It adds files at the end only, so that spans keep their
   meaning.
-- An index means nothing in another document. A plugin that moves nodes
-  into one adds their files to its `sources` and sets the indices anew.
+- An index means nothing in another document, and neither does a span
+  without one. A plugin that moves nodes into another document adds the
+  files their spans are in to its `sources`, the `source` of the document
+  they come from included, and sets each span's `source` anew: none for
+  the receiving document's own file. It leaves out a span whose file it
+  does not know.
+- Nodes in a collection entry (the `inline` and `blocks` shapes) have no
+  document: a writer leaves out their spans, and a reader ignores them.
 - A diagnostic about a document may have a node's span as it is (see
   [Diagnostics](#diagnostics)). Nothing else has a span with a `source`:
   not `origin.spans`, nor the edits of a fix.
@@ -787,7 +793,8 @@ in one of them has a `source`, the file's index in that list, from 0.
 `parse` and `host/parse` may carry `fragment`: the text is a piece of a
 document, not a whole file, and the result's `document.children` are the
 nodes to insert where the text was (the document's `metadata` and
-`sources` are not read). `fragment.context` says which nodes:
+`sources` are not read, so no span in the result has a `source`).
+`fragment.context` says which nodes:
 
 - `"block"` (the default): block nodes. Headings make sections as in a
   document of their own, titled from level 1. The caller nests them
@@ -960,7 +967,7 @@ domain are a clash.
 
 Results and the `diagnostics` notification carry diagnostics: a
 `severity`, a `message`, and optionally the `source` file, a `span` in it
-and a short `code` (`"broken-link"`). Severities:
+(or in another file, see below) and a short `code` (`"broken-link"`). Severities:
 
 | Severity | Meaning |
 |---|---|
@@ -969,7 +976,7 @@ and a short `code` (`"broken-link"`). Severities:
 | `info`, `hint` | Worth knowing. |
 
 A diagnostic may also carry `fixes`, the preferred first: each a
-`message` and `edits`, each edit a `span` in `source` and the `text`
+`message` and `edits`, each edit a `span` in the same file and the `text`
 that replaces it; a fix's edits don't overlap. A fix with `safe: true`
 keeps the meaning, so tools may apply it without asking; without it, a
 fix is only offered. A diagnostic with
@@ -981,9 +988,15 @@ A span with a `source` (see [Spans](#spans)) is in that file of the
 document's `sources`, whatever the diagnostic's own `source` says, and so
 are its fixes. The document is the one in the same result, or if there is
 none, the one the request sent. The host reports the problem in that file;
-for an index the document does not list, it reports it without a span.
+for a `host/parse` result, the plugin that asked does this. If the
+document does not list the index, the span and the fixes are dropped, and
+the problem is in the diagnostic's `source`, or else the document's.
+
 Diagnostics of no single document, those of `hook/project` results and
-`diagnostics` notifications, name the file in `source` instead.
+`diagnostics` notifications, name the file in `source`. Their spans have
+no `source`; the host drops one that has, and the fixes with it. An edit
+made from a node's span leaves out its `source`: the host drops a fix with
+an edit that has one.
 
 A parser reports a document's problems in its parse result's
 `diagnostics`, not as notifications: hosts cache them with the result and

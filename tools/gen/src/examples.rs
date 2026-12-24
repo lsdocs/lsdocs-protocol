@@ -33,7 +33,8 @@ pub fn document() -> Document {
         .insert("tags".into(), json!(["intro", "setup"]));
     doc.metadata.insert("weight".into(), json!(10));
 
-    // A doc comment's file.
+    // The files of an included page and a doc comment.
+    doc.add_source("shared/options.md");
     let api = doc.add_source("/home/me/project/src/api.py");
 
     let cell = |s: &str| {
@@ -542,11 +543,11 @@ impl Messages {
                 )]),
                 diagnostics: vec![
                     warning.clone(),
-                    // In the first of the document's `sources`.
+                    // In the second of the document's `sources`.
                     Diagnostic {
                         severity: Severity::Warning,
                         message: "no target for `std:option` `--fast`".into(),
-                        span: Some(Span::new(24, 40).in_source(0)),
+                        span: Some(Span::new(24, 40).in_source(1)),
                         code: Some("missing-reference".into()),
                         ..Diagnostic::default()
                     },

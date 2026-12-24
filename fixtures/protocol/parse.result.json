@@ -2,6 +2,7 @@
   "document": {
     "source": "guide/getting-started.md",
     "sources": [
+      "shared/options.md",
       "/home/me/project/src/api.py"
     ],
     "metadata": {
@@ -383,7 +384,7 @@
                     "span": {
                       "start": 24,
                       "end": 40,
-                      "source": 0
+                      "source": 1
                     },
                     "name": "option",
                     "text": "--fast",

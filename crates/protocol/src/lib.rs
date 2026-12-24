@@ -928,9 +928,9 @@ pub struct ParseParams {
 
 /// A request to parse a piece of a document. The result's
 /// `document.children` are the nodes, to be inserted where the text was;
-/// the document's metadata and `sources` are not read. The host does not normalize a
-/// fragment's ids or link targets: that happens on the document it ends up
-/// in.
+/// the document's metadata and `sources` are not read, so their spans have
+/// no [`Span::source`]. The host does not normalize a fragment's ids or
+/// link targets: that happens on the document it ends up in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Fragment {
@@ -989,12 +989,11 @@ pub struct Origin {
 }
 
 /// One run of fragment text and where it comes from (see
-/// [`Origin::spans`]).
+/// [`Origin::spans`]). Neither span has a [`Span::source`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct OriginSpan {
-    /// Byte offsets in the fragment text; without a [`Span::source`], as
-    /// `source` is.
+    /// Byte offsets in the fragment text.
     pub text: Span,
     /// Byte offsets in [`Origin::source`].
     pub source: Span,
@@ -1405,8 +1404,8 @@ pub struct Diagnostic {
     pub source: Option<String>,
     /// Where in `source` the problem is. In a result about a document, a
     /// node's span can be used as it is: if it has a [`Span::source`], the
-    /// problem is in that file of [`Document::sources`], whatever `source`
-    /// says.
+    /// problem is in that file of the [`Document::sources`] of the result's
+    /// document (if it has none, the request's), whatever `source` says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span: Option<Span>,
     /// A short identifier for the kind of problem, e.g. `"broken-link"`.
