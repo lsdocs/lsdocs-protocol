@@ -33,6 +33,9 @@ pub fn document() -> Document {
         .insert("tags".into(), json!(["intro", "setup"]));
     doc.metadata.insert("weight".into(), json!(10));
 
+    // A doc comment's file.
+    let api = doc.add_source("/home/me/project/src/api.py");
+
     let cell = |s: &str| {
         TableCell {
             children: vec![text(s)],
@@ -287,9 +290,10 @@ pub fn document() -> Document {
                                 text("The "),
                                 Role {
                                     name: "option".into(),
+                                    // Said in the doc comment.
+                                    span: Some(Span::new(24, 40).in_source(api)),
                                     text: "--fast".into(),
                                     children: vec![text("--fast")],
-                                    ..Role::default()
                                 }
                                 .into(),
                                 text(" flag."),
@@ -536,7 +540,17 @@ impl Messages {
                     "headings".into(),
                     vec![json!({"id": "getting-started", "level": 1})],
                 )]),
-                diagnostics: vec![warning.clone()],
+                diagnostics: vec![
+                    warning.clone(),
+                    // In the first of the document's `sources`.
+                    Diagnostic {
+                        severity: Severity::Warning,
+                        message: "no target for `std:option` `--fast`".into(),
+                        span: Some(Span::new(24, 40).in_source(0)),
+                        code: Some("missing-reference".into()),
+                        ..Diagnostic::default()
+                    },
+                ],
                 dependencies: vec![],
             },
             hook_project_params: HookProjectParams {

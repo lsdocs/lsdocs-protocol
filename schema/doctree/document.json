@@ -20,6 +20,13 @@
     "source": {
       "description": "Path of the source file, relative to the site's source directory,\nwith `/` separators.",
       "type": "string"
+    },
+    "sources": {
+      "description": "The other files that parts of the content come from, which\n[`Span::source`] counts from 0: relative to the site's source\ndirectory, or absolute for a file outside it, with `/` separators.\nFiles are only ever added at the end (see [`Document::add_source`]):\nspans keep their meaning. They have none in another document.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [
@@ -1596,12 +1603,21 @@
       }
     },
     "Span": {
-      "description": "A byte range within the document's source text.\n\nOffsets count UTF-8 bytes from the start of the source, and `end` is\nexclusive. The source file is the enclosing [`Document::source`].",
+      "description": "A byte range within the text of a file.\n\nOffsets count UTF-8 bytes from the start of the file, and `end` is\nexclusive. The file is the enclosing [`Document::source`], unless\n`source` names another.",
       "type": "object",
       "properties": {
         "end": {
           "description": "Offset one past the last byte.",
           "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "source": {
+          "description": "The file, for content that a plugin brought in from another one (a\ndoc comment): its index in [`Document::sources`]. Only the spans of\na document's nodes, and of problems reported with it, have one.",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint32",
           "minimum": 0
         },

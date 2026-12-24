@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **protocol version `0.9.1`**, before 1.0: a minor version may
+Status: **protocol version `0.10.0`**, before 1.0: a minor version may
 break, a patch version only adds (see [Versions](#versions)).
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -24,7 +24,7 @@ build, and writes the output.
 
 ## Versions
 
-The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.9.1`). The host
+The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.10.0`). The host
 and the plugin each state theirs in the handshake, so each knows the
 other's; the host ends the session if they are not compatible, by the
 caret rule:
@@ -54,6 +54,10 @@ after: removing or renaming a method or field,
 changing a field's type or meaning, making an optional field required,
 and adding a node kind to the document tree (older plugins would fail to
 decode it; plugin-specific content uses `custom` nodes instead).
+
+`0.10.0` added spans in other files: `sources` of a document and `source`
+of a span (see [Spans](#spans)). A plugin that ignored them would take a
+place in one file for a place in another.
 
 `0.9.0` replaced `origin.lines` with `origin.spans` (see
 [Fragments](#fragments)), which can map a placeholder within a line.
@@ -759,15 +763,31 @@ hook or renderer works with any parser:
   role into a `pending_reference`; a resolver plugin (lsdocs'
   transform-links) resolves them against the link targets other plugins
   give it in a collection.
-- `span`s are byte offsets into the document's source text, `end`
-  exclusive.
+- `span`s say where a node is written (see [Spans](#spans)).
+
+### Spans
+
+A `span` is `{start, end}`, byte offsets into the document's source text,
+`end` exclusive. The content of a document may also come from other files,
+such as a doc comment's. The document then lists them in `sources`, named
+as `origin.source` names a file (see [Fragments](#fragments)), and a span
+in one of them has a `source`, the file's index in that list, from 0.
+
+- A plugin that returns a document it was sent keeps `sources` and each
+  span's `source`. It adds files at the end only, so that spans keep their
+  meaning.
+- An index means nothing in another document. A plugin that moves nodes
+  into one adds their files to its `sources` and sets the indices anew.
+- A diagnostic about a document may have a node's span as it is (see
+  [Diagnostics](#diagnostics)). Nothing else has a span with a `source`:
+  not `origin.spans`, nor the edits of a fix.
 
 ## Fragments
 
 `parse` and `host/parse` may carry `fragment`: the text is a piece of a
 document, not a whole file, and the result's `document.children` are the
-nodes to insert where the text was (the document's `metadata` is not
-read). `fragment.context` says which nodes:
+nodes to insert where the text was (the document's `metadata` and
+`sources` are not read). `fragment.context` says which nodes:
 
 - `"block"` (the default): block nodes. Headings make sections as in a
   document of their own, titled from level 1. The caller nests them
@@ -956,6 +976,14 @@ fix is only offered. A diagnostic with
 `lint: true` is a linter's finding, not a problem with the build: hosts
 never count it as a build warning or error, whatever its severity, so it
 never fails a build. These fields are omitted when empty or false.
+
+A span with a `source` (see [Spans](#spans)) is in that file of the
+document's `sources`, whatever the diagnostic's own `source` says, and so
+are its fixes. The document is the one in the same result, or if there is
+none, the one the request sent. The host reports the problem in that file;
+for an index the document does not list, it reports it without a span.
+Diagnostics of no single document, those of `hook/project` results and
+`diagnostics` notifications, name the file in `source` instead.
 
 A parser reports a document's problems in its parse result's
 `diagnostics`, not as notifications: hosts cache them with the result and

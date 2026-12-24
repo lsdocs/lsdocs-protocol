@@ -131,7 +131,7 @@
       ]
     },
     "Fragment": {
-      "description": "A request to parse a piece of a document. The result's\n`document.children` are the nodes, to be inserted where the text was;\nthe document's metadata is not read. The host does not normalize a\nfragment's ids or link targets: that happens on the document it ends up\nin.",
+      "description": "A request to parse a piece of a document. The result's\n`document.children` are the nodes, to be inserted where the text was;\nthe document's metadata and `sources` are not read. The host does not normalize a\nfragment's ids or link targets: that happens on the document it ends up\nin.",
       "type": "object",
       "properties": {
         "context": {
@@ -247,7 +247,7 @@
           "$ref": "#/$defs/Span"
         },
         "text": {
-          "description": "Byte offsets in the fragment text.",
+          "description": "Byte offsets in the fragment text; without a [`Span::source`], as\n`source` is.",
           "$ref": "#/$defs/Span"
         }
       },
@@ -277,12 +277,21 @@
       ]
     },
     "Span": {
-      "description": "A byte range within the document's source text.\n\nOffsets count UTF-8 bytes from the start of the source, and `end` is\nexclusive. The source file is the enclosing [`Document::source`].",
+      "description": "A byte range within the text of a file.\n\nOffsets count UTF-8 bytes from the start of the file, and `end` is\nexclusive. The file is the enclosing [`Document::source`], unless\n`source` names another.",
       "type": "object",
       "properties": {
         "end": {
           "description": "Offset one past the last byte.",
           "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "source": {
+          "description": "The file, for content that a plugin brought in from another one (a\ndoc comment): its index in [`Document::sources`]. Only the spans of\na document's nodes, and of problems reported with it, have one.",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint32",
           "minimum": 0
         },

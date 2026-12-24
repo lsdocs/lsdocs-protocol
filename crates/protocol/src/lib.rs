@@ -39,7 +39,7 @@ pub use shape::{CompoundShape, Field, NamedShape, Shape};
 
 /// Protocol version spoken by this crate, a semver `MAJOR.MINOR.PATCH`.
 /// See [`compatible`] and "Versions" in `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "0.9.1";
+pub const PROTOCOL_VERSION: &str = "0.10.0";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk, by the
 /// caret rule: the same minor version before 1.0 (`0.9.0` and `0.9.3`),
@@ -928,7 +928,7 @@ pub struct ParseParams {
 
 /// A request to parse a piece of a document. The result's
 /// `document.children` are the nodes, to be inserted where the text was;
-/// the document's metadata is not read. The host does not normalize a
+/// the document's metadata and `sources` are not read. The host does not normalize a
 /// fragment's ids or link targets: that happens on the document it ends up
 /// in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -993,7 +993,8 @@ pub struct Origin {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct OriginSpan {
-    /// Byte offsets in the fragment text.
+    /// Byte offsets in the fragment text; without a [`Span::source`], as
+    /// `source` is.
     pub text: Span,
     /// Byte offsets in [`Origin::source`].
     pub source: Span,
@@ -1402,13 +1403,17 @@ pub struct Diagnostic {
     /// absolute for a file outside it (see [`Origin`]); `/` separators.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// Where in `source` the problem is.
+    /// Where in `source` the problem is. In a result about a document, a
+    /// node's span can be used as it is: if it has a [`Span::source`], the
+    /// problem is in that file of [`Document::sources`], whatever `source`
+    /// says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span: Option<Span>,
     /// A short identifier for the kind of problem, e.g. `"broken-link"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
-    /// Ways to fix the problem, the preferred first; each edits `source`.
+    /// Ways to fix the problem, the preferred first; each edits the file
+    /// the problem is in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fixes: Vec<Fix>,
     /// A linter's finding rather than a problem with the build: hosts never
@@ -1423,7 +1428,7 @@ pub struct Diagnostic {
 pub struct Fix {
     /// What the fix does, e.g. `"remove the trailing whitespace"`.
     pub message: String,
-    /// The edits, in the diagnostic's `source`; they don't overlap.
+    /// The edits, in the file the problem is in; they don't overlap.
     pub edits: Vec<TextEdit>,
     /// Whether the fix keeps the meaning, so tools may apply it without
     /// asking; omitted when false.
@@ -1435,7 +1440,7 @@ pub struct Fix {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TextEdit {
-    /// The bytes replaced.
+    /// The bytes replaced; without a [`Span::source`].
     pub span: Span,
     /// What replaces them.
     pub text: String,
@@ -1822,7 +1827,9 @@ mod tests {
         assert!(!compatible("1.0-rc.7", "0.8.0"));
         assert!(!compatible("", "0.8.0"));
         assert!(!compatible("0.8", "0.8.0"));
-        assert_eq!(PROTOCOL_VERSION, "0.9.1");
+        // A plugin that would drop what file a span is in.
+        assert!(!compatible("0.9.1", PROTOCOL_VERSION));
+        assert_eq!(PROTOCOL_VERSION, "0.10.0");
     }
 
     use super::*;
