@@ -26,6 +26,16 @@
         "end": 97
       },
       "code": "broken-link"
+    },
+    {
+      "severity": "warning",
+      "message": "no target for `std:option` `--fast`",
+      "span": {
+        "start": 24,
+        "end": 40,
+        "source": 1
+      },
+      "code": "missing-reference"
     }
   ]
 }

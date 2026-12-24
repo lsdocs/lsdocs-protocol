@@ -51,7 +51,7 @@
           ]
         },
         "fixes": {
-          "description": "Ways to fix the problem, the preferred first; each edits `source`.",
+          "description": "Ways to fix the problem, the preferred first; each edits the file\nthe problem is in.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Fix"
@@ -77,7 +77,7 @@
           ]
         },
         "span": {
-          "description": "Where in `source` the problem is.",
+          "description": "Where in `source` the problem is. In a result about a document, a\nnode's span can be used as it is: if it has a [`Span::source`], the\nproblem is in that file of the [`Document::sources`] of the result's\ndocument (if it has none, the request's), whatever `source` says.",
           "anyOf": [
             {
               "$ref": "#/$defs/Span"
@@ -98,7 +98,7 @@
       "type": "object",
       "properties": {
         "edits": {
-          "description": "The edits, in the diagnostic's `source`; they don't overlap.",
+          "description": "The edits, in the file the problem is in; they don't overlap.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/TextEdit"
@@ -144,12 +144,21 @@
       ]
     },
     "Span": {
-      "description": "A byte range within the document's source text.\n\nOffsets count UTF-8 bytes from the start of the source, and `end` is\nexclusive. The source file is the enclosing [`Document::source`].",
+      "description": "A byte range within the text of a file.\n\nOffsets count UTF-8 bytes from the start of the file, and `end` is\nexclusive. The file is the enclosing [`Document::source`], unless\n`source` names another.",
       "type": "object",
       "properties": {
         "end": {
           "description": "Offset one past the last byte.",
           "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "source": {
+          "description": "The file, for content that a plugin brought in from another one (a\ndoc comment): its index in [`Document::sources`]. Only the spans of\na document's nodes, and of problems reported with it, have one.",
+          "type": [
+            "integer",
+            "null"
+          ],
           "format": "uint32",
           "minimum": 0
         },
@@ -170,7 +179,7 @@
       "type": "object",
       "properties": {
         "span": {
-          "description": "The bytes replaced.",
+          "description": "The bytes replaced; without a [`Span::source`].",
           "$ref": "#/$defs/Span"
         },
         "text": {

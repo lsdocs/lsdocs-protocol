@@ -2,6 +2,10 @@
   "hook": "toc",
   "document": {
     "source": "guide/getting-started.md",
+    "sources": [
+      "shared/options.md",
+      "/home/me/project/src/api.py"
+    ],
     "metadata": {
       "tags": [
         "intro",
@@ -378,6 +382,11 @@
                   },
                   {
                     "type": "role",
+                    "span": {
+                      "start": 24,
+                      "end": 40,
+                      "source": 1
+                    },
                     "name": "option",
                     "text": "--fast",
                     "children": [
