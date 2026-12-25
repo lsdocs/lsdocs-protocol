@@ -177,6 +177,13 @@
       "description": "See [`Node::CodeBlock`].",
       "type": "object",
       "properties": {
+        "children": {
+          "description": "The code again, as inline content, if it has more than text in\nit: links on the types of a signature, say. `value` stays for\nthose who want only the code, to highlight or search it: to\nchange it, change or clear this too.\n\nIts text ([`plain_text`], so line breaks are in [`Text`]) is\n`value`, unless a reference in it got other text when it was\nresolved. To keep that from happening, give the reference its\ntext and make it [explicit](PendingReference::explicit). A\nrenderer that can puts the links into the highlighted code if\nthe two texts are the same, and else shows this as it is.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        },
         "info": {
           "description": "Anything after the language on a Markdown fence's info line.",
           "type": [
@@ -1418,7 +1425,7 @@
           ]
         },
         {
-          "description": "A cross-reference no plugin has resolved yet, e.g. `:py:func:` to an\nobject documented elsewhere. Resolvers replace it with a link, or\nleave it for a later one; the host reports and unwraps what is left.",
+          "description": "A cross-reference no plugin has resolved yet, e.g. `:py:func:` to an\nobject documented elsewhere. Resolvers replace it with a link, or\nleave it for a later one; the host unwraps what is left, and reports\nit unless it is [optional](PendingReference::optional).",
           "type": "object",
           "properties": {
             "type": {
@@ -1583,6 +1590,10 @@
         },
         "explicit": {
           "description": "Whether the author gave a title. If not, a resolver may replace\n`children` with a better one.",
+          "type": "boolean"
+        },
+        "optional": {
+          "description": "Whether it may well have no target (a type in a signature, which\nneed not be documented anywhere): if none is found, nothing is\nreported, and it shows its children, or its `target` if it has\nnone.",
           "type": "boolean"
         },
         "role": {

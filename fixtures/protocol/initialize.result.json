@@ -1,5 +1,5 @@
 {
-  "protocol_version": "0.10.0",
+  "protocol_version": "0.10.1",
   "plugin": {
     "name": "transform-toc",
     "version": "0.1.0"

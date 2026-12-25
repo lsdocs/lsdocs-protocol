@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **protocol version `0.10.0`**, before 1.0: a minor version may
+Status: **protocol version `0.10.1`**, before 1.0: a minor version may
 break, a patch version only adds (see [Versions](#versions)).
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -24,7 +24,7 @@ build, and writes the output.
 
 ## Versions
 
-The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.10.0`). The host
+The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.10.1`). The host
 and the plugin each state theirs in the handshake, so each knows the
 other's; the host ends the session if they are not compatible, by the
 caret rule:
@@ -57,7 +57,13 @@ decode it; plugin-specific content uses `custom` nodes instead).
 
 `0.10.0` added spans in other files: `sources` of a document and `source`
 of a span (see [Spans](#spans)). A plugin that ignored them would take a
-place in one file for a place in another.
+place in one file for a place in another. `0.10.1` added `children` of a
+`code_block` and `optional` of a `pending_reference` (see
+[Document shape](#document-shape)). A document that passes through an
+older plugin or host may lose both: code is then without its links, and a
+reference outside of code is reported if nothing resolves it. An older
+plugin that keeps fields it does not know may change `value` alone, and
+the block then shows the code as it was.
 
 `0.9.0` replaced `origin.lines` with `origin.spans` (see
 [Fragments](#fragments)), which can map a placeholder within a line.
@@ -269,9 +275,9 @@ capability the plugin does not have is omitted:
       are set again after a hook that writes sections or links.
    4. Every `pending_reference` still in a document is replaced by its
       children (or by its `target` text when it has none), with a
-      `missing-reference` warning. Then every `directive` and `role` node
-      still in a document is replaced by its children (kept as it is
-      when it has none), with an `unhandled-directive` or
+      `missing-reference` warning unless it is `optional`. Then every
+      `directive` and `role` node still in a document is replaced by its
+      children (kept as it is when it has none), with an `unhandled-directive` or
       `unhandled-role` warning.
    5. `render` for each document, by the first plugin (in config order)
       with render `formats`, in its first format. Its result may carry
@@ -649,8 +655,8 @@ without any prefix, so a plugin can read what earlier builds left there.
   `{"node": "link"}` (or `{"node": "*"}`), not after every hook. So are
   ids, after one that writes `{"node": "section"}` or
   `{"node": "heading"}` (or `{"node": "*"}`).
-- **Missing references** and unhandled `directive` and `role` nodes are
-  reported after the last hook before render.
+- **Missing references** (but `optional` ones) and unhandled `directive`
+  and `role` nodes are reported after the last hook before render.
 - **Determinism.** Results and diagnostics are gathered in graph order,
   then source order.
 
@@ -756,13 +762,32 @@ hook or renderer works with any parser:
   `edit` hook is expected to resolve, usually into a `link`.
   Its children are what to show; when `explicit` is false the author gave
   no title, and a resolver may replace them (an empty list shows the
-  `target`). An `object_target` marks where a named object is defined
-  (`domain`, `kind`, `name`, the anchor `id`), for resolvers and
-  inventories to find. References left unresolved are reported after
+  `target`). One that is `optional` may well have no target, such as a
+  type in a signature that nothing documents, and nobody reports it. An
+  `object_target` marks where a named object is defined (`domain`, `kind`, `name`, the anchor `id`), for resolvers and
+  inventories to find. Other references left unresolved are reported after
   the hooks (see [Lifecycle](#lifecycle)). A role's definer turns its
   role into a `pending_reference`; a resolver plugin (lsdocs'
   transform-links) resolves them against the link targets other plugins
   give it in a collection.
+- A `code_block` with more than text in its code, such as links, has
+  `children`: the code again, as inline nodes. `value` is there with them,
+  for a plugin that wants only the code.
+  - The text of the children (the `value` of every `text` and
+    `inline_code` in them, at any depth, in order) is exactly `value`. A
+    line break in the code is a newline in a `text`, not a `line_break`
+    node. To keep it so, whoever makes a `pending_reference` in code gives
+    it children and sets `explicit`; without, the reference may get other
+    text when it is resolved.
+  - A plugin that changes `value` changes the children too, or removes
+    them. One that changes text in general leaves the children alone, as
+    it does `value`.
+  - A hook that highlights code keeps the `code_block`, children included,
+    in what it makes: references may be unresolved then, and the renderer
+    adds the links.
+  - A renderer puts the links, other markup and anchors of the children
+    into the highlighted code if the texts are the same, and else shows
+    the children. One that does not know the children shows `value`.
 - `span`s say where a node is written (see [Spans](#spans)).
 
 ### Spans

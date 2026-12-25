@@ -198,6 +198,31 @@
           "value": "[site]\ntitle = \"Docs\"\n"
         },
         {
+          "type": "code_block",
+          "language": "cpp",
+          "value": "Path root();",
+          "children": [
+            {
+              "type": "pending_reference",
+              "domain": "cpp",
+              "role": "any",
+              "target": "docs::Path",
+              "explicit": true,
+              "optional": true,
+              "children": [
+                {
+                  "type": "text",
+                  "value": "Path"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "value": " root();"
+            }
+          ]
+        },
+        {
           "type": "table",
           "align": [
             "left",

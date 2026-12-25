@@ -39,7 +39,7 @@ pub use shape::{CompoundShape, Field, NamedShape, Shape};
 
 /// Protocol version spoken by this crate, a semver `MAJOR.MINOR.PATCH`.
 /// See [`compatible`] and "Versions" in `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "0.10.0";
+pub const PROTOCOL_VERSION: &str = "0.10.1";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk, by the
 /// caret rule: the same minor version before 1.0 (`0.9.0` and `0.9.3`),
@@ -1828,7 +1828,7 @@ mod tests {
         assert!(!compatible("0.8", "0.8.0"));
         // A plugin that would drop what file a span is in.
         assert!(!compatible("0.9.1", PROTOCOL_VERSION));
-        assert_eq!(PROTOCOL_VERSION, "0.10.0");
+        assert_eq!(PROTOCOL_VERSION, "0.10.1");
     }
 
     use super::*;

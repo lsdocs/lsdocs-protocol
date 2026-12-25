@@ -8,8 +8,8 @@ use lsdocs_doctree::{
     Admonition, Align, Anchor, BlockQuote, Caption, CodeBlock, Custom, DefinitionDescription,
     DefinitionList, DefinitionTerm, Directive, Document, Emphasis, Figure, FootnoteDefinition,
     FootnoteReference, Heading, Image, ImageAlign, InlineCode, LineBreak, Link, LinkTarget, List,
-    ListItem, Math, Paragraph, Raw, Role, Section, Span, Strong, Subscript, Superscript, Table,
-    TableCell, TableRow, ThematicBreak, text,
+    ListItem, Math, Paragraph, PendingReference, Raw, Role, Section, Span, Strong, Subscript,
+    Superscript, Table, TableCell, TableRow, ThematicBreak, text,
 };
 use lsdocs_protocol::{
     ArgumentSyntax, Builtins, CancelParams, Capabilities, CollectionItem, CollectionParams,
@@ -165,6 +165,25 @@ pub fn document() -> Document {
                     language: Some("toml".into()),
                     info: Some("title=\"lsdocs.toml\"".into()),
                     value: "[site]\ntitle = \"Docs\"\n".into(),
+                    ..CodeBlock::default()
+                }
+                .into(),
+                CodeBlock {
+                    language: Some("cpp".into()),
+                    value: "Path root();".into(),
+                    children: vec![
+                        PendingReference {
+                            domain: "cpp".into(),
+                            role: "any".into(),
+                            target: "docs::Path".into(),
+                            explicit: true,
+                            optional: true,
+                            children: vec![text("Path")],
+                            ..PendingReference::default()
+                        }
+                        .into(),
+                        text(" root();"),
+                    ],
                     ..CodeBlock::default()
                 }
                 .into(),
