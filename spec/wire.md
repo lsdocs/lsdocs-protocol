@@ -861,8 +861,9 @@ its own:
 - where the pair's two spans have the same length, `o` maps to
   `source.start + o - text.start`; else (a placeholder for a longer
   construct) a start maps to `source.start` and an end to `source.end`;
-- an end past the last pair, with only whitespace in the text after it,
-  maps to that pair's `source.end`;
+- an end in no pair, with only whitespace in the text between it and the
+  pair before it (a paragraph's line break), maps to that pair's
+  `source.end`;
 - any other offset is unmapped, and the diagnostic has no span.
 
 Fixes of such diagnostics are dropped: their edits would need the
