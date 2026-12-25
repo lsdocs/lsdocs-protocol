@@ -274,6 +274,7 @@ mod tests {
             "figure",
             "caption",
             "anchor",
+            "pending_reference",
             "custom:admonition",
             "directive:versionadded",
             "role:option",
