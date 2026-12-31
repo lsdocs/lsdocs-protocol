@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **protocol version `0.10.1`**, before 1.0: a minor version may
+Status: **protocol version `0.10.2`**, before 1.0: a minor version may
 break, a patch version only adds (see [Versions](#versions)).
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -24,7 +24,7 @@ build, and writes the output.
 
 ## Versions
 
-The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.10.1`). The host
+The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.10.2`). The host
 and the plugin each state theirs in the handshake, so each knows the
 other's; the host ends the session if they are not compatible, by the
 caret rule:
@@ -63,7 +63,9 @@ place in one file for a place in another. `0.10.1` added `children` of a
 older plugin or host may lose both: code is then without its links, and a
 reference outside of code is reported if nothing resolves it. An older
 plugin that keeps fields it does not know may change `value` alone, and
-the block then shows the code as it was.
+the block then shows the code as it was. `0.10.2` added `collapsible` of an
+`admonition`. A document that passes through an older plugin or host may
+lose it: the admonition then does not fold.
 
 `0.9.0` replaced `origin.lines` with `origin.spans` (see
 [Fragments](#fragments)), which can map a placeholder within a line.
@@ -578,14 +580,15 @@ only to its own stash. A `file` value a plugin writes is
 `{"bytes": <bin>}`. In what a reader gets, the host makes a stash path
 absolute, so a plugin may read any `file` it is given.
 
-For example, inline icons, end to end: icon-set plugins write entries
-`{name, file, license}` to a collection `icons`, the SVGs as files in
-their stash; a plugin defining the `icon` role reads `{"role": "icon"}`
-and `icons` in an `edit` hook, replaces each role with a `custom:icon`
-node and writes a `used-icons` entry per document; its `layout`
-project hook reads `used-icons` and `icons`, writes one CSS file to its
-stash, and writes `files` (`_assets/icons.css`) and `html-assets`
-(`{path: "_assets/icons.css", kind: "css"}`); render-html reads
+For example, inline icons, end to end: a plugin defining the role `ii`
+reads `{"role": "ii"}` in a `draft` hook (before those that collect
+titles, which would have the icon's name in them), replaces each role
+with a `custom:icon` node and writes an entry with the icon's SVG to a
+collection `icons`; its `layout` project hook reads `icons`, writes one
+CSS file with each icon once to its stash, and writes `files`
+(`_assets/icons.1a2b3c4d.css`, named after its content, so that a
+browser's cached copy is never out of date) and `html-assets`
+(`{path: "_assets/icons.1a2b3c4d.css", kind: "css"}`); render-html reads
 `html-assets` and links the file from every page. Every step is
 declared, so the graph orders all of it, and none of it waits on
 `index`.
@@ -746,7 +749,9 @@ hook or renderer works with any parser:
   `target.anchor` from any `#fragment`) or a bare `#fragment`
   (`target.anchor` only). It does so again after each hook that writes
   links, so links a plugin adds without a `target` get one too.
-- Common constructs have core kinds: `admonition`, `definition_list`
+- Common constructs have core kinds: `admonition` (one that a reader can
+  fold has `collapsible`, how it starts: `"open"` or `"closed"`; a renderer
+  that cannot fold shows its content), `definition_list`
   (`definition_term` and `definition_description` children),
   `footnote_reference` / `footnote_definition`, `math`, `figure` (with an
   optional `caption` last), and `anchor` (an id with no content).

@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 
 use lsdocs_doctree::{
-    Admonition, Align, Anchor, BlockQuote, Caption, CodeBlock, Custom, DefinitionDescription,
-    DefinitionList, DefinitionTerm, Directive, Document, Emphasis, Figure, FootnoteDefinition,
-    FootnoteReference, Heading, Image, ImageAlign, InlineCode, LineBreak, Link, LinkTarget, List,
-    ListItem, Math, Paragraph, PendingReference, Raw, Role, Section, Span, Strong, Subscript,
-    Superscript, Table, TableCell, TableRow, ThematicBreak, text,
+    Admonition, Align, Anchor, BlockQuote, Caption, CodeBlock, Collapsible, Custom,
+    DefinitionDescription, DefinitionList, DefinitionTerm, Directive, Document, Emphasis, Figure,
+    FootnoteDefinition, FootnoteReference, Heading, Image, ImageAlign, InlineCode, LineBreak, Link,
+    LinkTarget, List, ListItem, Math, Paragraph, PendingReference, Raw, Role, Section, Span,
+    Strong, Subscript, Superscript, Table, TableCell, TableRow, ThematicBreak, text,
 };
 use lsdocs_protocol::{
     ArgumentSyntax, Builtins, CancelParams, Capabilities, CollectionItem, CollectionParams,
@@ -250,6 +250,7 @@ pub fn document() -> Document {
                 Admonition {
                     kind: "tip".into(),
                     title: Some("Before you start".into()),
+                    collapsible: Some(Collapsible::Closed),
                     children: vec![
                         DefinitionList {
                             children: vec![
@@ -293,7 +294,7 @@ pub fn document() -> Document {
                     kind: "admonition".into(),
                     attrs: BTreeMap::from([
                         ("style".into(), json!("warning")),
-                        ("collapsible".into(), json!(false)),
+                        ("numbered".into(), json!(false)),
                     ]),
                     children: vec![text("Back up first.")],
                     ..Custom::default()

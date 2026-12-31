@@ -39,6 +39,17 @@
             "$ref": "#/$defs/Node"
           }
         },
+        "collapsible": {
+          "description": "Whether a reader can fold it, and how it starts. None: it does\nnot fold. A renderer that cannot fold shows the content.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Collapsible"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "kind": {
           "description": "What kind of callout, e.g. `\"note\"`, `\"tip\"`, `\"warning\"`.",
           "type": "string"
@@ -208,6 +219,21 @@
       },
       "required": [
         "value"
+      ]
+    },
+    "Collapsible": {
+      "description": "How an [`Admonition`] that folds starts.",
+      "oneOf": [
+        {
+          "description": "Its content is shown.",
+          "type": "string",
+          "const": "open"
+        },
+        {
+          "description": "Only its title is shown.",
+          "type": "string",
+          "const": "closed"
+        }
       ]
     },
     "Custom": {
