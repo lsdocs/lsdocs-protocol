@@ -55,7 +55,7 @@ dependencies = [
 [[package]]
 name = "lsdocs-doctree"
 version = "0.1.0"
-source = "git+https://github.com/lsdocs/lsdocs-doctree?branch=main#dbe8d9255444cf3fae4a4f229bcf3dfedcf7ad6d"
+source = "git+https://github.com/lsdocs/lsdocs-doctree?branch=main#7fa6898a03869ead4a2805e38625cacf47b287d4"
 dependencies = [
  "schemars",
  "serde",

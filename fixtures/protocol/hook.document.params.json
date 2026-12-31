@@ -329,6 +329,7 @@
             "type": "admonition",
             "kind": "tip",
             "title": "Before you start",
+            "collapsible": "closed",
             "children": [
               {
                 "type": "definition_list",
@@ -379,7 +380,7 @@
             "type": "custom",
             "kind": "admonition",
             "attrs": {
-              "collapsible": false,
+              "numbered": false,
               "style": "warning"
             },
             "children": [
