@@ -1,0 +1,32 @@
+{
+  "drawn": [
+    [
+      {
+        "type": "raw",
+        "format": "typst",
+        "value": "#box(stroke: 1pt)["
+      },
+      {
+        "type": "text",
+        "value": "Install"
+      },
+      {
+        "type": "raw",
+        "format": "typst",
+        "value": "]"
+      }
+    ],
+    null
+  ],
+  "files": [
+    {
+      "path": "_icons/arrow.svg",
+      "content": {
+        "stash": "arrow.svg"
+      }
+    }
+  ],
+  "dependencies": [
+    "assets/arrow.svg"
+  ]
+}

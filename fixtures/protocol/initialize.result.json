@@ -1,5 +1,5 @@
 {
-  "protocol_version": "0.10.2",
+  "protocol_version": "0.11.0",
   "plugin": {
     "name": "transform-toc",
     "version": "0.1.0"
@@ -21,7 +21,15 @@
     },
     "render": {
       "formats": [
-        "html"
+        {
+          "name": "html"
+        },
+        {
+          "name": "pdf",
+          "markup": "typst",
+          "separate": true,
+          "pages": false
+        }
       ],
       "reads": [
         {
@@ -50,6 +58,9 @@
         "scope": "document",
         "stage": "layout",
         "priority": 700,
+        "formats": [
+          "html"
+        ],
         "reads": [
           {
             "node": "section"
@@ -71,7 +82,11 @@
         "id": "index",
         "scope": "project",
         "stage": "generate",
-        "reads": [],
+        "reads": [
+          {
+            "format": {}
+          }
+        ],
         "writes": [
           {
             "documents": {}
@@ -81,6 +96,15 @@
     ],
     "output_prefix": "2.1",
     "defines": {
+      "nodes": [
+        {
+          "name": "custom:button",
+          "draws": [
+            "html",
+            "typst"
+          ]
+        }
+      ],
       "roles": [
         {
           "name": "py:*"

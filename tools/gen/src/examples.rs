@@ -14,13 +14,14 @@ use lsdocs_doctree::{
 use lsdocs_protocol::{
     ArgumentSyntax, Builtins, CancelParams, Capabilities, CollectionItem, CollectionParams,
     CommandParams, CommandResult, CommandSpec, CompoundShape, ConfigInfo, ContentSyntax, Data,
-    Defines, Definition, Diagnostic, DiagnosticsParams, DirectiveSyntax, Empty, Entry, Field, Fix,
-    Fragment, FragmentContext, HookDecl, HookDocumentParams, HookDocumentResult, HookProjectParams,
-    HookProjectResult, HostParseParams, InitializeParams, InitializeResult, InitializedParams,
-    LogLevel, LogParams, NamedShape, OptionSpec, OptionSyntax, Origin, PROTOCOL_VERSION,
-    ParseCapability, ParseParams, ParseResult, ProgramInfo, ProgressParams, ProjectInfo,
-    RenderCapability, RenderParams, RenderResult, RoleSyntax, Scope, Severity, SiteInfo, Stage,
-    Syntax, TextEdit, VersionRequest,
+    Defines, Definition, Diagnostic, DiagnosticsParams, DirectiveSyntax, DrawParams, DrawResult,
+    Empty, Entry, Field, FileContent, FileEntry, Fix, FormatInfo, Fragment, FragmentContext,
+    HookDecl, HookDocumentParams, HookDocumentResult, HookProjectParams, HookProjectResult,
+    HostParseParams, HostRenderParams, InitializeParams, InitializeResult, InitializedParams,
+    LogLevel, LogParams, NamedShape, NodeDefinition, OptionSpec, OptionSyntax, Origin,
+    PROTOCOL_VERSION, ParseCapability, ParseParams, ParseResult, ProgramInfo, ProgressParams,
+    ProjectInfo, RenderCapability, RenderFormat, RenderParams, RenderResult, RoleSyntax, Scope,
+    Severity, SiteInfo, Stage, Syntax, TextEdit, VersionRequest,
 };
 use serde_json::json;
 
@@ -343,6 +344,10 @@ pub struct Messages {
     pub host_parse_result: ParseResult,
     pub render_params: RenderParams,
     pub render_result: RenderResult,
+    pub draw_params: DrawParams,
+    pub host_render_params: HostRenderParams,
+    pub host_render_result: DrawResult,
+    pub draw_result: DrawResult,
     pub command_params: CommandParams,
     pub command_result: CommandResult,
     pub hook_document_params: HookDocumentParams,
@@ -368,6 +373,30 @@ impl Messages {
             code: Some("broken-link".into()),
             ..Diagnostic::default()
         };
+        let typst = FormatInfo {
+            name: "pdf".into(),
+            markup: "typst".into(),
+        };
+        let custom = |kind: &str, label: &str| -> lsdocs_doctree::Node {
+            Custom {
+                kind: kind.into(),
+                attrs: BTreeMap::from([("color".to_owned(), json!("primary"))]),
+                children: vec![text(label)],
+                ..Custom::default()
+            }
+            .into()
+        };
+        let button = custom("button", "Install");
+        let keys = custom("keys", "Ctrl+C");
+        let raw = |value: &str| -> lsdocs_doctree::Node {
+            Raw {
+                format: "typst".into(),
+                value: value.into(),
+                ..Raw::default()
+            }
+            .into()
+        };
+        let drawn = vec![raw("#box(stroke: 1pt)["), text("Install"), raw("]")];
         Self {
             initialize_params: InitializeParams {
                 protocol_version: PROTOCOL_VERSION.into(),
@@ -417,7 +446,15 @@ impl Messages {
                         },
                     }),
                     render: Some(RenderCapability {
-                        formats: vec!["html".into()],
+                        formats: vec![
+                            RenderFormat::from("html"),
+                            RenderFormat {
+                                name: "pdf".into(),
+                                markup: Some("typst".into()),
+                                separate: true,
+                                pages: false,
+                            },
+                        ],
                         reads: vec![Data::Collection(CollectionItem {
                             name: "html-assets".into(),
                             shape: CompoundShape::Record(
@@ -450,6 +487,7 @@ impl Messages {
                             scope: Scope::Document,
                             stage: Stage::Layout,
                             priority: 700,
+                            formats: vec!["html".into()],
                             reads: vec![
                                 Data::Node("section".into()),
                                 Data::Node("heading".into()),
@@ -462,12 +500,17 @@ impl Messages {
                             scope: Scope::Project,
                             stage: Stage::Generate,
                             priority: lsdocs_protocol::DEFAULT_PRIORITY,
-                            reads: vec![],
+                            formats: vec![],
+                            reads: vec![Data::Format(Empty {})],
                             writes: vec![Data::Documents(Empty {})],
                         },
                     ],
                     defines: Defines {
-                        nodes: vec![],
+                        nodes: vec![NodeDefinition {
+                            name: "custom:button".into(),
+                            draws: vec!["html".into(), "typst".into()],
+                            ..NodeDefinition::default()
+                        }],
                         directives: vec![],
                         roles: vec![Definition {
                             syntax: RoleSyntax {
@@ -534,7 +577,7 @@ impl Messages {
             command_result: CommandResult { exit_code: 0 },
             render_params: RenderParams {
                 document: doc.clone(),
-                format: "html".into(),
+                format: FormatInfo::default(),
             },
             render_result: RenderResult {
                 output: "<h1 id=\"getting-started\">Getting started</h1>\n"
@@ -546,10 +589,44 @@ impl Messages {
                     "search".into(),
                     vec![json!({"title": "Getting started", "words": 2})],
                 )]),
+                dependencies: vec!["assets/logo.svg".into()],
+            },
+            draw_params: DrawParams {
+                format: typst.clone(),
+                source: doc.source.clone(),
+                nodes: vec![button.clone(), keys.clone()],
+            },
+            host_render_params: HostRenderParams {
+                format: typst.clone(),
+                source: doc.source.clone(),
+                nodes: vec![button, keys.clone()],
+                keep: vec!["custom:icon".into()],
+            },
+            host_render_result: DrawResult {
+                // Nobody draws `keys` here: it is there itself.
+                drawn: vec![Some(drawn.clone()), Some(vec![keys])],
+                files: vec![FileEntry::new(
+                    "_icons/arrow.svg",
+                    FileContent::Stash(
+                        "/home/me/my-docs/.lsdocs-cache/stash/extras/arrow.svg".into(),
+                    ),
+                )],
+                diagnostics: vec![],
+                dependencies: vec!["assets/arrow.svg".into()],
+            },
+            draw_result: DrawResult {
+                drawn: vec![Some(drawn), None],
+                files: vec![FileEntry::new(
+                    "_icons/arrow.svg",
+                    FileContent::Stash("arrow.svg".into()),
+                )],
+                diagnostics: vec![],
+                dependencies: vec!["assets/arrow.svg".into()],
             },
             hook_document_params: HookDocumentParams {
                 hook: "toc".into(),
                 document: doc.clone(),
+                format: FormatInfo::default(),
             },
             hook_document_result: HookDocumentResult {
                 document: None,
@@ -576,6 +653,7 @@ impl Messages {
             },
             hook_project_params: HookProjectParams {
                 hook: "index".into(),
+                format: typst,
             },
             hook_project_result: HookProjectResult {
                 entries: BTreeMap::from([(
@@ -605,6 +683,7 @@ impl Messages {
                     source: Some("guide.md".into()),
                     value: json!({"id": "getting-started", "level": 1}),
                 }],
+                format: FormatInfo::default(),
             },
             initialized: InitializedParams {
                 unread: vec!["html-assets".into()],
@@ -613,6 +692,7 @@ impl Messages {
                     base_url: Some("/docs/2.1/".into()),
                 }),
                 output_prefix: Some("2.1".into()),
+                drawn: BTreeMap::from([("html".into(), vec!["custom:button".into()])]),
             },
             cancel: CancelParams { id: 42 },
             log: LogParams {

@@ -1,3 +1,7 @@
 {
-  "hook": "index"
+  "hook": "index",
+  "format": {
+    "name": "pdf",
+    "markup": "typst"
+  }
 }

@@ -29,17 +29,19 @@
 //! `snake_case`; optional fields are omitted when empty; unknown fields are
 //! ignored.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 pub use lsdocs_doctree as doctree;
 
 pub mod shape;
-use lsdocs_doctree::{Document, Metadata, Span, Value};
+use lsdocs_doctree::{Document, Metadata, Node, Span, Value};
 pub use shape::{CompoundShape, Field, NamedShape, Shape};
 
 /// Protocol version spoken by this crate, a semver `MAJOR.MINOR.PATCH`.
 /// See [`compatible`] and "Versions" in `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "0.10.2";
+pub const PROTOCOL_VERSION: &str = "0.11.0";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk, by the
 /// caret rule: the same minor version before 1.0 (`0.9.0` and `0.9.3`),
@@ -110,8 +112,8 @@ pub mod request {
         /// Host -> plugin. Runs a project-scope hook the plugin declared in
         /// [`Capabilities::hooks`], once per build.
         HookProject = "hook/project", HookProjectParams => HookProjectResult;
-        /// Host -> plugin. Hands a plugin a complete collection, once,
-        /// before its first hook or render that reads it.
+        /// Host -> plugin. Hands a plugin a complete collection of a
+        /// format, once, before its first hook or render that reads it.
         Collection = "collection", CollectionParams => ();
         /// Host -> plugin. Renders one document to an output format.
         Render = "render", RenderParams => RenderResult;
@@ -120,6 +122,14 @@ pub mod request {
         /// Markdown, while the plugin works on a request. The result is not
         /// normalized.
         HostParse = "host/parse", HostParseParams => ParseResult;
+        /// Host -> plugin. Draws nodes of the kinds the plugin said it
+        /// draws ([`NodeDefinition::draws`]), for a renderer that asked
+        /// with [`HostRender`].
+        Draw = "draw", DrawParams => DrawResult;
+        /// Plugin -> host. What a renderer puts in place of nodes other
+        /// plugins draw ([`InitializedParams::drawn`]), while it renders a
+        /// document.
+        HostRender = "host/render", HostRenderParams => DrawResult;
         /// Host -> plugin. Runs one of the commands the plugin declared in
         /// [`Capabilities::commands`], in a session of its own over the
         /// `pipe` transport, so the plugin may use its stdin and stdout.
@@ -271,8 +281,9 @@ pub struct InitializeParams {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InitializedParams {
-    /// Collections the plugin writes that no configured plugin reads; the
-    /// host drops their entries, so the plugin may skip the work.
+    /// Collections the plugin writes that no configured plugin reads, in
+    /// any format; the host drops their entries, so the plugin may skip the
+    /// work.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<String>,
     /// The site as the build writes it, when a plugin declared an output
@@ -284,6 +295,10 @@ pub struct InitializedParams {
     /// order), when a plugin declared one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_prefix: Option<String>,
+    /// For a renderer: by markup, the node kinds that plugins draw in it
+    /// (see [`request::HostRender`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub drawn: BTreeMap<String, Vec<String>>,
 }
 
 /// Where a plugin's settings are: the project's `.config/` directory, whose
@@ -662,6 +677,9 @@ pub enum Data {
     Collection(CollectionItem),
     /// The set of documents itself.
     Documents(Empty),
+    /// The format the build is for (reads only): a hook that does not
+    /// declare it may be given a result made for another format.
+    Format(Empty),
 }
 
 /// A collection a hook reads or writes: `{"name": ..., "shape": ...}`.
@@ -770,6 +788,9 @@ pub struct HookDecl {
         skip_serializing_if = "is_default_priority"
     )]
     pub priority: u16,
+    /// The formats it runs for, by name; empty for all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub formats: Vec<String>,
     /// What it reads.
     pub reads: Vec<Data>,
     /// What it writes.
@@ -792,6 +813,16 @@ fn is_default_priority(p: &u16) -> bool {
 }
 
 impl HookDecl {
+    /// Whether the hook runs in a build of `format`.
+    pub fn runs_for(&self, format: &str) -> bool {
+        self.formats.is_empty() || self.formats.iter().any(|f| f == format)
+    }
+
+    /// Whether the hook's result may depend on the format.
+    pub fn reads_format(&self) -> bool {
+        self.reads.iter().any(|d| matches!(d, Data::Format(_)))
+    }
+
     /// The node kind patterns the hook reads (see [`kind_matches`]),
     /// except `"*"`, which does not narrow the documents it is run on.
     pub fn node_filter(&self) -> Vec<String> {
@@ -812,6 +843,10 @@ pub struct NodeDefinition {
     /// Whether this replaces another plugin's definition of the same name.
     #[serde(rename = "override", default, skip_serializing_if = "is_false")]
     pub is_override: bool,
+    /// The markups the plugin draws the node in, e.g. `["html", "latex"]`
+    /// (see [`request::Draw`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub draws: Vec<String>,
 }
 
 /// A syntax declaration with the flag that it overrides another plugin's.
@@ -880,12 +915,92 @@ impl Builtins {
     }
 }
 
+/// An output format, as a request names the one it is for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FormatInfo {
+    /// Its name, e.g. `"pdf"`.
+    pub name: String,
+    /// What its text is written in, e.g. `"typst"`.
+    pub markup: String,
+}
+
+/// HTML, the format of a build that names none.
+impl Default for FormatInfo {
+    fn default() -> Self {
+        RenderFormat::from("html").info()
+    }
+}
+
+/// A format a plugin renders.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RenderFormat {
+    /// Its name, as `lsdocs build --format` takes it, e.g. `"pdf"`:
+    /// lowercase letters, digits and `-`, starting with a letter (see
+    /// [`is_valid_name`](Self::is_valid_name)).
+    pub name: String,
+    /// What its text is written in, e.g. `"typst"`: the `format` of the
+    /// `raw` nodes it shows, and what plugins draw nodes in. Omitted: its
+    /// name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markup: Option<String>,
+    /// Whether its files go to a directory of their own, beside the output
+    /// directory, and not in it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub separate: bool,
+    /// Whether each document becomes a file, as is the default. If not
+    /// (a book), only the entries of a [`RenderResult`] are used.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub pages: bool,
+}
+
+impl RenderFormat {
+    /// Whether `name` may be a format's name: `[a-z][a-z0-9-]*`. It becomes
+    /// part of a directory's name and an item of a list with commas.
+    pub fn is_valid_name(name: &str) -> bool {
+        name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    }
+
+    /// The format as requests name it.
+    pub fn info(&self) -> FormatInfo {
+        FormatInfo {
+            name: self.name.clone(),
+            markup: self.markup.clone().unwrap_or_else(|| self.name.clone()),
+        }
+    }
+}
+
+/// The format `name`, with a file for each document.
+impl From<&str> for RenderFormat {
+    fn from(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            markup: None,
+            separate: false,
+            pages: true,
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
 /// Rendering capability.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RenderCapability {
-    /// Output formats produced, e.g. `["html"]`.
-    pub formats: Vec<String>,
+    /// The output formats produced.
+    pub formats: Vec<RenderFormat>,
     /// Collections the renderer reads, complete before it renders
     /// (collection items only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1052,18 +1167,21 @@ pub struct RenderParams {
     /// The document to render.
     pub document: Document,
     /// Output format, one of the plugin's [`RenderCapability::formats`].
-    pub format: String,
+    pub format: FormatInfo,
 }
 
 /// Result of [`request::Render`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RenderResult {
-    /// The rendered output. Sent as MessagePack `bin`.
-    #[serde(with = "serde_bytes")]
+    /// The rendered output. Sent as MessagePack `bin`. Not used for a
+    /// format without [`RenderFormat::pages`], as `extension`: both may be
+    /// omitted then.
+    #[serde(default, with = "serde_bytes")]
     #[cfg_attr(feature = "schema", schemars(with = "Vec<u8>"))]
     pub output: Vec<u8>,
     /// File extension for the output, without the dot, e.g. `"html"`.
+    #[serde(default)]
     pub extension: String,
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1078,6 +1196,62 @@ pub struct RenderResult {
         deserialize_with = "entries::deserialize"
     )]
     pub entries: Entries,
+    /// Files and directories the result depends on, as in
+    /// [`ParseResult::dependencies`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<String>,
+}
+
+/// Parameters of [`request::Draw`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DrawParams {
+    /// The format to draw for.
+    pub format: FormatInfo,
+    /// The path of the document the nodes are in, as its `source`.
+    pub source: String,
+    /// The nodes to draw, in document order.
+    pub nodes: Vec<Node>,
+}
+
+/// Parameters of [`request::HostRender`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct HostRenderParams {
+    /// The format being rendered.
+    pub format: FormatInfo,
+    /// The path of the document the nodes are in, as its `source`.
+    pub source: String,
+    /// The outermost nodes of the document that plugins draw, in document
+    /// order.
+    pub nodes: Vec<Node>,
+    /// The kinds the renderer draws itself, e.g. `"custom:button"`: they
+    /// are left as they are within `nodes` and what stands for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep: Vec<String>,
+}
+
+/// Result of [`request::Draw`] and [`request::HostRender`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DrawResult {
+    /// For each node of the request, in order, what stands for it: `raw`
+    /// nodes in the format's markup, and around or between them nodes for
+    /// the renderer to draw, usually the node's children. `None` if the
+    /// plugin does not draw this one; the host then gives the renderer the
+    /// node itself, with its children drawn.
+    pub drawn: Vec<Option<Vec<Node>>>,
+    /// Files that the nodes in `drawn` name, by the path they use. The
+    /// renderer puts them where its format needs them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileEntry>,
+    /// Problems found.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<Diagnostic>,
+    /// Files and directories the result depends on, as in
+    /// [`ParseResult::dependencies`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<String>,
 }
 
 /// A page written by the render phase.
@@ -1102,6 +1276,9 @@ pub struct HookDocumentParams {
     pub hook: String,
     /// The document to run it on.
     pub document: Document,
+    /// The format the build is for. What the hook returns may be used for
+    /// other formats too unless it reads [`Data::Format`].
+    pub format: FormatInfo,
 }
 
 /// Result of [`request::HookDocument`]. Every field is optional.
@@ -1136,6 +1313,9 @@ pub struct HookDocumentResult {
 pub struct HookProjectParams {
     /// The id of the hook to run, as declared in [`Capabilities::hooks`].
     pub hook: String,
+    /// The format the build is for. What the hook returns may be used for
+    /// other formats too unless it reads [`Data::Format`].
+    pub format: FormatInfo,
 }
 
 /// Result of [`request::HookProject`]. Every field is optional.
@@ -1273,6 +1453,8 @@ pub struct CollectionParams {
     /// Its entries, in graph order, then document source order, then
     /// result order.
     pub entries: Vec<Entry>,
+    /// The format it belongs to: each has its own collections.
+    pub format: FormatInfo,
 }
 
 /// The collection the host writes after render, one entry per page
@@ -1280,7 +1462,8 @@ pub struct CollectionParams {
 pub const PAGES: &str = "pages";
 
 /// The collection the host reads and writes to the output at the end of
-/// the build ([`FileEntry`]).
+/// the build ([`FileEntry`]). `index` hooks may read the entries written
+/// before render.
 pub const FILES: &str = "files";
 
 /// The shape of a [`PAGES`] entry: `{source, path, metadata}`.
@@ -1586,6 +1769,7 @@ mod tests {
                 base_url: Some("https://x.org/2.1/".into()),
             }),
             output_prefix: Some("2.1".into()),
+            drawn: BTreeMap::new(),
         };
         let bytes = msgpack::encode(&params).unwrap();
         let back: InitializedParams = msgpack::decode(&bytes).unwrap();
@@ -1828,7 +2012,8 @@ mod tests {
         assert!(!compatible("0.8", "0.8.0"));
         // A plugin that would drop what file a span is in.
         assert!(!compatible("0.9.1", PROTOCOL_VERSION));
-        assert_eq!(PROTOCOL_VERSION, "0.10.2");
+        assert!(!compatible("0.10.2", PROTOCOL_VERSION));
+        assert_eq!(PROTOCOL_VERSION, "0.11.0");
     }
 
     use super::*;
@@ -1893,6 +2078,7 @@ mod tests {
         round_trip(&HookDocumentParams {
             hook: "toc/apply".into(),
             document,
+            format: FormatInfo::default(),
         });
     }
 
@@ -1923,6 +2109,7 @@ mod tests {
                 scope: Scope::Document,
                 stage: Stage::Layout,
                 priority: 700,
+                formats: vec![],
                 reads: vec![Data::Node("heading".into())],
                 writes: vec![],
             }],
@@ -1930,6 +2117,7 @@ mod tests {
                 nodes: vec![NodeDefinition {
                     name: "custom:box".into(),
                     is_override: false,
+                    draws: vec![],
                 }],
                 directives: vec![Definition {
                     syntax: DirectiveSyntax::default(),
@@ -2052,6 +2240,7 @@ mod tests {
             ],
             writes: vec![],
             priority: DEFAULT_PRIORITY,
+            formats: vec![],
         };
         assert_eq!(
             h.node_filter(),
@@ -2138,8 +2327,83 @@ mod tests {
         assert_eq!(parse.builtins.directives[0].name, "note");
         assert_eq!(parse.builtins.roles[0].name, "kbd");
         let render: RenderCapability =
-            serde_json::from_value(serde_json::json!({"formats": ["html"]})).unwrap();
+            serde_json::from_value(serde_json::json!({"formats": [{"name": "html"}]})).unwrap();
         assert!(render.reads.is_empty() && render.writes.is_empty());
+    }
+
+    #[test]
+    fn format_names() {
+        for name in ["html", "pdf", "epub3", "one-page"] {
+            assert!(RenderFormat::is_valid_name(name), "{name}");
+        }
+        for name in [
+            "", "PDF", "3d", "-x", "a,b", "a/b", "..", "a.b", "a b", "\u{e9}",
+        ] {
+            assert!(!RenderFormat::is_valid_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_book_renders_no_output() {
+        let result: RenderResult = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(result, RenderResult::default());
+    }
+
+    #[test]
+    fn a_format_has_defaults() {
+        let read = |v| serde_json::from_value::<RenderFormat>(v).unwrap();
+        let pdf = read(serde_json::json!({"name": "pdf"}));
+        assert!(pdf.pages && !pdf.separate);
+        assert_eq!(pdf, RenderFormat::from("pdf"));
+        assert_eq!(
+            serde_json::to_value(pdf.info()).unwrap(),
+            serde_json::json!({"name": "pdf", "markup": "pdf"})
+        );
+        let book = read(serde_json::json!(
+            {"name": "pdf", "markup": "typst", "pages": false}));
+        assert!(!book.pages);
+        assert_eq!(book.info().markup, "typst");
+        assert_eq!(FormatInfo::default().name, "html");
+    }
+
+    #[test]
+    fn format_is_a_read() {
+        let item = Data::Format(Empty {});
+        assert_eq!(
+            serde_json::to_value(&item).unwrap(),
+            serde_json::json!({"format": {}})
+        );
+        assert_eq!(item.kind_pattern(), None);
+        let hook: HookDecl = serde_json::from_value(serde_json::json!({
+            "id": "only", "scope": "document", "stage": "generate",
+            "formats": ["pdf"], "reads": [{"format": {}}], "writes": []
+        }))
+        .unwrap();
+        assert!(hook.reads_format() && hook.runs_for("pdf") && !hook.runs_for("html"));
+        let any = HookDecl {
+            formats: vec![],
+            reads: vec![],
+            ..hook
+        };
+        assert!(!any.reads_format() && any.runs_for("html"));
+    }
+
+    #[test]
+    fn draw_answers_line_up() {
+        let result = DrawResult {
+            drawn: vec![
+                None,
+                Some(vec![Node::Raw(lsdocs_doctree::Raw {
+                    format: "html".into(),
+                    value: "<hr>".into(),
+                    ..Default::default()
+                })]),
+            ],
+            ..DrawResult::default()
+        };
+        let bytes = msgpack::encode(&result).unwrap();
+        let back: DrawResult = msgpack::decode(&bytes).unwrap();
+        assert_eq!(back, result);
     }
 
     #[test]
@@ -2154,6 +2418,7 @@ mod tests {
         let d = NodeDefinition {
             name: "custom:admonition".into(),
             is_override: true,
+            draws: vec![],
         };
         assert_eq!(
             serde_json::to_value(&d).unwrap(),
@@ -2216,6 +2481,7 @@ mod tests {
         let p = CollectionParams {
             name: "icons".into(),
             entries: vec![e],
+            format: FormatInfo::default(),
         };
         let back: CollectionParams = msgpack::decode(&msgpack::encode(&p).unwrap()).unwrap();
         assert_eq!(back, p);

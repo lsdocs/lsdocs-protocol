@@ -333,6 +333,19 @@
           "required": [
             "documents"
           ]
+        },
+        {
+          "description": "The format the build is for (reads only): a hook that does not\ndeclare it may be given a result made for another format.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "$ref": "#/$defs/Empty"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "format"
+          ]
         }
       ]
     },
@@ -523,6 +536,13 @@
       "description": "A hook a plugin runs in the build graph.",
       "type": "object",
       "properties": {
+        "formats": {
+          "description": "The formats it runs for, by name; empty for all.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "id": {
           "description": "The hook's id, unique within the plugin.",
           "type": "string"
@@ -629,6 +649,13 @@
       "description": "A node kind a plugin defines.",
       "type": "object",
       "properties": {
+        "draws": {
+          "description": "The markups the plugin draws the node in, e.g. `[\"html\", \"latex\"]`\n(see [`request::Draw`]).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "name": {
           "description": "The kind, e.g. `\"custom:admonition\"`.",
           "type": "string"
@@ -734,10 +761,10 @@
       "type": "object",
       "properties": {
         "formats": {
-          "description": "Output formats produced, e.g. `[\"html\"]`.",
+          "description": "The output formats produced.",
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/RenderFormat"
           }
         },
         "reads": {
@@ -757,6 +784,34 @@
       },
       "required": [
         "formats"
+      ]
+    },
+    "RenderFormat": {
+      "description": "A format a plugin renders.",
+      "type": "object",
+      "properties": {
+        "markup": {
+          "description": "What its text is written in, e.g. `\"typst\"`: the `format` of the\n`raw` nodes it shows, and what plugins draw nodes in. Omitted: its\nname.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Its name, as `lsdocs build --format` takes it, e.g. `\"pdf\"`:\nlowercase letters, digits and `-`, starting with a letter (see\n[`is_valid_name`](Self::is_valid_name)).",
+          "type": "string"
+        },
+        "pages": {
+          "description": "Whether each document becomes a file, as is the default. If not\n(a book), only the entries of a [`RenderResult`] are used.",
+          "type": "boolean"
+        },
+        "separate": {
+          "description": "Whether its files go to a directory of their own, beside the output\ndirectory, and not in it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
       ]
     },
     "RoleSyntax": {

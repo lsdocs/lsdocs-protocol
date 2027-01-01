@@ -11,6 +11,10 @@
         "$ref": "#/$defs/Entry"
       }
     },
+    "format": {
+      "description": "The format it belongs to: each has its own collections.",
+      "$ref": "#/$defs/FormatInfo"
+    },
     "name": {
       "description": "The collection's name.",
       "type": "string"
@@ -18,7 +22,8 @@
   },
   "required": [
     "name",
-    "entries"
+    "entries",
+    "format"
   ],
   "$defs": {
     "Entry": {
@@ -43,6 +48,24 @@
       "required": [
         "from",
         "value"
+      ]
+    },
+    "FormatInfo": {
+      "description": "An output format, as a request names the one it is for.",
+      "type": "object",
+      "properties": {
+        "markup": {
+          "description": "What its text is written in, e.g. `\"typst\"`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name, e.g. `\"pdf\"`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "markup"
       ]
     }
   }

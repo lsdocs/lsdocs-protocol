@@ -1,0 +1,35 @@
+{
+  "format": {
+    "name": "pdf",
+    "markup": "typst"
+  },
+  "source": "guide/getting-started.md",
+  "nodes": [
+    {
+      "type": "custom",
+      "kind": "button",
+      "attrs": {
+        "color": "primary"
+      },
+      "children": [
+        {
+          "type": "text",
+          "value": "Install"
+        }
+      ]
+    },
+    {
+      "type": "custom",
+      "kind": "keys",
+      "attrs": {
+        "color": "primary"
+      },
+      "children": [
+        {
+          "type": "text",
+          "value": "Ctrl+C"
+        }
+      ]
+    }
+  ]
+}

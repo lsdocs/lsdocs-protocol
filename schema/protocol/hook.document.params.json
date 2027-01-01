@@ -8,6 +8,10 @@
       "description": "The document to run it on.",
       "$ref": "#/$defs/Document"
     },
+    "format": {
+      "description": "The format the build is for. What the hook returns may be used for\nother formats too unless it reads [`Data::Format`].",
+      "$ref": "#/$defs/FormatInfo"
+    },
     "hook": {
       "description": "The id of the hook to run, as declared in [`Capabilities::hooks`].",
       "type": "string"
@@ -15,7 +19,8 @@
   },
   "required": [
     "hook",
-    "document"
+    "document",
+    "format"
   ],
   "$defs": {
     "Admonition": {
@@ -552,6 +557,24 @@
       },
       "required": [
         "label"
+      ]
+    },
+    "FormatInfo": {
+      "description": "An output format, as a request names the one it is for.",
+      "type": "object",
+      "properties": {
+        "markup": {
+          "description": "What its text is written in, e.g. `\"typst\"`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name, e.g. `\"pdf\"`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "markup"
       ]
     },
     "Heading": {
