@@ -13,7 +13,7 @@ export def normalize []: any -> any {
     match $type {
         "binary" => ($value | chunks 1 | each {|b| $b | into int })
         "record" => ($value | items {|k, v| {$k: ($v | normalize)} } | into record)
-        "list" | "table" => ($value | each {|v| $v | normalize })
+        "list" | "table" => ($value | each --keep-empty {|v| $v | normalize })
         _ => $value
     }
 }

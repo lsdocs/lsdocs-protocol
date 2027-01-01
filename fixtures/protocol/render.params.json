@@ -433,5 +433,8 @@
       }
     ]
   },
-  "format": "html"
+  "format": {
+    "name": "html",
+    "markup": "html"
+  }
 }

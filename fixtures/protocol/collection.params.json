@@ -9,5 +9,9 @@
         "level": 1
       }
     }
-  ]
+  ],
+  "format": {
+    "name": "html",
+    "markup": "html"
+  }
 }

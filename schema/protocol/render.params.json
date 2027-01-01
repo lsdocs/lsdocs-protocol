@@ -10,7 +10,7 @@
     },
     "format": {
       "description": "Output format, one of the plugin's [`RenderCapability::formats`].",
-      "type": "string"
+      "$ref": "#/$defs/FormatInfo"
     }
   },
   "required": [
@@ -552,6 +552,24 @@
       },
       "required": [
         "label"
+      ]
+    },
+    "FormatInfo": {
+      "description": "An output format, as a request names the one it is for.",
+      "type": "object",
+      "properties": {
+        "markup": {
+          "description": "What its text is written in, e.g. `\"typst\"`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name, e.g. `\"pdf\"`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "markup"
       ]
     },
     "Heading": {

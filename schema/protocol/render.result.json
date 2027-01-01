@@ -4,6 +4,13 @@
   "description": "Result of [`request::Render`].",
   "type": "object",
   "properties": {
+    "dependencies": {
+      "description": "Files and directories the result depends on, as in\n[`ParseResult::dependencies`].",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "diagnostics": {
       "description": "Problems found.",
       "type": "array",
@@ -24,7 +31,7 @@
       "type": "string"
     },
     "output": {
-      "description": "The rendered output. Sent as MessagePack `bin`.",
+      "description": "The rendered output. Sent as MessagePack `bin`. Not used for a\nformat without [`RenderFormat::pages`].",
       "type": "array",
       "items": {
         "type": "integer",

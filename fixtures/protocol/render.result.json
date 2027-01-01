@@ -55,5 +55,8 @@
         "words": 2
       }
     ]
-  }
+  },
+  "dependencies": [
+    "assets/logo.svg"
+  ]
 }

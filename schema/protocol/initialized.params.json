@@ -4,6 +4,16 @@
   "description": "Parameters of [`notification::Initialized`].",
   "type": "object",
   "properties": {
+    "drawn": {
+      "description": "For a renderer: by markup, the node kinds that plugins draw in it\n(see [`request::HostRender`]).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
     "output_prefix": {
       "description": "The whole output prefix (every declared prefix, joined in config\norder), when a plugin declared one.",
       "type": [
