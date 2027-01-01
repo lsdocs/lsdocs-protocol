@@ -16,13 +16,27 @@
         "value": "]"
       }
     ],
-    null
+    [
+      {
+        "type": "custom",
+        "kind": "keys",
+        "attrs": {
+          "color": "primary"
+        },
+        "children": [
+          {
+            "type": "text",
+            "value": "Ctrl+C"
+          }
+        ]
+      }
+    ]
   ],
   "files": [
     {
       "path": "_icons/arrow.svg",
       "content": {
-        "stash": "arrow.svg"
+        "stash": "/home/me/my-docs/.lsdocs-cache/stash/extras/arrow.svg"
       }
     }
   ],

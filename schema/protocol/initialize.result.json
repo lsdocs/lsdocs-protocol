@@ -798,7 +798,7 @@
           ]
         },
         "name": {
-          "description": "Its name, as `lsdocs build --format` takes it, e.g. `\"pdf\"`.",
+          "description": "Its name, as `lsdocs build --format` takes it, e.g. `\"pdf\"`:\nlowercase letters, digits and `-`, starting with a letter (see\n[`is_valid_name`](Self::is_valid_name)).",
           "type": "string"
         },
         "pages": {

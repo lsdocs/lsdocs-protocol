@@ -346,6 +346,7 @@ pub struct Messages {
     pub render_result: RenderResult,
     pub draw_params: DrawParams,
     pub host_render_params: HostRenderParams,
+    pub host_render_result: DrawResult,
     pub draw_result: DrawResult,
     pub command_params: CommandParams,
     pub command_result: CommandResult,
@@ -387,6 +388,15 @@ impl Messages {
         };
         let button = custom("button", "Install");
         let keys = custom("keys", "Ctrl+C");
+        let raw = |value: &str| -> lsdocs_doctree::Node {
+            Raw {
+                format: "typst".into(),
+                value: value.into(),
+                ..Raw::default()
+            }
+            .into()
+        };
+        let drawn = vec![raw("#box(stroke: 1pt)["), text("Install"), raw("]")];
         Self {
             initialize_params: InitializeParams {
                 protocol_version: PROTOCOL_VERSION.into(),
@@ -589,28 +599,23 @@ impl Messages {
             host_render_params: HostRenderParams {
                 format: typst.clone(),
                 source: doc.source.clone(),
-                nodes: vec![button, keys],
+                nodes: vec![button, keys.clone()],
                 keep: vec!["custom:icon".into()],
             },
+            host_render_result: DrawResult {
+                // Nobody draws `keys` here: it is there itself.
+                drawn: vec![Some(drawn.clone()), Some(vec![keys])],
+                files: vec![FileEntry::new(
+                    "_icons/arrow.svg",
+                    FileContent::Stash(
+                        "/home/me/my-docs/.lsdocs-cache/stash/extras/arrow.svg".into(),
+                    ),
+                )],
+                diagnostics: vec![],
+                dependencies: vec!["assets/arrow.svg".into()],
+            },
             draw_result: DrawResult {
-                drawn: vec![
-                    Some(vec![
-                        Raw {
-                            format: "typst".into(),
-                            value: "#box(stroke: 1pt)[".into(),
-                            ..Raw::default()
-                        }
-                        .into(),
-                        text("Install"),
-                        Raw {
-                            format: "typst".into(),
-                            value: "]".into(),
-                            ..Raw::default()
-                        }
-                        .into(),
-                    ]),
-                    None,
-                ],
+                drawn: vec![Some(drawn), None],
                 files: vec![FileEntry::new(
                     "_icons/arrow.svg",
                     FileContent::Stash("arrow.svg".into()),

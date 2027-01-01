@@ -33,7 +33,7 @@
       ]
     },
     "unread": {
-      "description": "Collections the plugin writes that no configured plugin reads; the\nhost drops their entries, so the plugin may skip the work.",
+      "description": "Collections the plugin writes that no configured plugin reads, in\nany format; the host drops their entries, so the plugin may skip the\nwork.",
       "type": "array",
       "items": {
         "type": "string"

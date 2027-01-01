@@ -281,8 +281,9 @@ pub struct InitializeParams {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InitializedParams {
-    /// Collections the plugin writes that no configured plugin reads; the
-    /// host drops their entries, so the plugin may skip the work.
+    /// Collections the plugin writes that no configured plugin reads, in
+    /// any format; the host drops their entries, so the plugin may skip the
+    /// work.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<String>,
     /// The site as the build writes it, when a plugin declared an output
@@ -935,7 +936,9 @@ impl Default for FormatInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RenderFormat {
-    /// Its name, as `lsdocs build --format` takes it, e.g. `"pdf"`.
+    /// Its name, as `lsdocs build --format` takes it, e.g. `"pdf"`:
+    /// lowercase letters, digits and `-`, starting with a letter (see
+    /// [`is_valid_name`](Self::is_valid_name)).
     pub name: String,
     /// What its text is written in, e.g. `"typst"`: the `format` of the
     /// `raw` nodes it shows, and what plugins draw nodes in. Omitted: its
@@ -953,6 +956,15 @@ pub struct RenderFormat {
 }
 
 impl RenderFormat {
+    /// Whether `name` may be a format's name: `[a-z][a-z0-9-]*`. It becomes
+    /// part of a directory's name and an item of a list with commas.
+    pub fn is_valid_name(name: &str) -> bool {
+        name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    }
+
     /// The format as requests name it.
     pub fn info(&self) -> FormatInfo {
         FormatInfo {
@@ -1163,11 +1175,13 @@ pub struct RenderParams {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RenderResult {
     /// The rendered output. Sent as MessagePack `bin`. Not used for a
-    /// format without [`RenderFormat::pages`].
-    #[serde(with = "serde_bytes")]
+    /// format without [`RenderFormat::pages`], as `extension`: both may be
+    /// omitted then.
+    #[serde(default, with = "serde_bytes")]
     #[cfg_attr(feature = "schema", schemars(with = "Vec<u8>"))]
     pub output: Vec<u8>,
     /// File extension for the output, without the dot, e.g. `"html"`.
+    #[serde(default)]
     pub extension: String,
     /// Problems found.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2315,6 +2329,24 @@ mod tests {
         let render: RenderCapability =
             serde_json::from_value(serde_json::json!({"formats": [{"name": "html"}]})).unwrap();
         assert!(render.reads.is_empty() && render.writes.is_empty());
+    }
+
+    #[test]
+    fn format_names() {
+        for name in ["html", "pdf", "epub3", "one-page"] {
+            assert!(RenderFormat::is_valid_name(name), "{name}");
+        }
+        for name in [
+            "", "PDF", "3d", "-x", "a,b", "a/b", "..", "a.b", "a b", "\u{e9}",
+        ] {
+            assert!(!RenderFormat::is_valid_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_book_renders_no_output() {
+        let result: RenderResult = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(result, RenderResult::default());
     }
 
     #[test]

@@ -57,10 +57,12 @@ decode it; plugin-specific content uses `custom` nodes instead).
 
 `0.11.0` added builds of several formats. `formats` of the `render`
 capability is a list of maps, `format` in the `render` params a map, and
-the hook and `collection` params have a `format` too (see
+the hook and `collection` params have a `format` too. A hook declaration
+may have `formats`, and its `reads` the data item `{"format": {}}` (see
 [Formats](#formats)). It also added the requests `draw` and `host/render`
-(see [Drawing nodes](#drawing-nodes)), `dependencies` of a `render`
-result, and `index` hooks that read `files`.
+with `draws` of a node definition and `drawn` of `initialized` (see
+[Drawing nodes](#drawing-nodes)), `dependencies` of a `render` result, and
+`index` hooks that read `files`.
 
 `0.10.0` added spans in other files: `sources` of a document and `source`
 of a span (see [Spans](#spans)). A plugin that ignored them would take a
@@ -305,8 +307,8 @@ capability the plugin does not have is omitted:
    [Formats](#formats)).
 
    The plugin may send `log`, `progress` and `diagnostics` notifications at
-   any time. While it handles a phase request it may send `host/parse`
-   requests, `parse` included: the host parses the text with the parser
+   any time. While it handles `parse`, `hook/document`, `hook/project` or
+   `render` it may send `host/parse` requests: the host parses the text with the parser
    named by `parser`, or else the first parser (in config order) taking
    files of the given `extension` (`files` globs are not consulted),
    giving it the defined syntax and any `fragment` and `origin`, and
@@ -334,10 +336,10 @@ declares those it renders in `formats` of its `render` capability:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `name` | yes | The format's name, as the command takes it: `"pdf"`. |
+| `name` | yes | The format's name, as the command takes it: `"pdf"`. Lowercase letters, digits and `-`, starting with a letter (`[a-z][a-z0-9-]*`); a host refuses any other at `initialize`. |
 | `markup` | no | What its text is written in: `"typst"`. Omitted: the name. |
 | `separate` | no | `true`: its files go to a directory of their own beside the output directory, `<output_dir>-<name>`. |
-| `pages` | no | `false`: documents do not become files each (a book). Only the entries of a `render` result are used then, `pages` is empty, and of the collection `files` only the renderer's own entries are written. |
+| `pages` | no | `false`: documents do not become files each (a book). Only the entries, diagnostics and dependencies of a `render` result are used then (it may omit `output` and `extension`), the collection `pages` is empty, and of the collection `files` only the renderer's own entries are written. |
 
 A request names the format it is for as `format`, a map of `name` and
 `markup`.
@@ -354,6 +356,11 @@ requests of all of them in any order:
   `{"format": {}}` in its `reads`. Without it, the `format` of a request is
   only for finding collections.
 - `max_concurrency` is for all formats together.
+- A plugin has one [stash](#files-and-the-stash) for all formats. A file in
+  it whose content depends on the format, or on anything else a cached
+  result may differ in, needs a name of its own, such as one with a digest
+  of its content: another format may write the same path at the same time,
+  and a later build may reuse an earlier result that names it.
 
 ## Hooks
 
@@ -533,8 +540,8 @@ global to the project. `pages` and `files` are the host's (below).
   [Stages](#stages)) and reads `files` (see
   [Files and the stash](#files-and-the-stash)). No hook writes `pages`,
   and `files` always counts as read. An `index` hook that reads `files` gets
-  the entries that hooks before render wrote: a book finds there the images
-  that plugins bring. It does not wait for other `index` hooks that write
+  the entries that hooks before render and the renderer's `render` results
+  wrote: a book finds there the images that plugins bring. It does not wait for other `index` hooks that write
   to `files`, and may write to it itself.
 - **Renderers** read collections complete before they render.
 - **Caching.** A hook's cache key covers a digest of each collection it
@@ -579,9 +586,11 @@ plugin's collections, readers, writers and shapes.
   configured plugin reads; its entries are dropped". Those entries are
   then dropped without further warnings.
 - **The host tells each plugin what goes unread**: the collections it
-  writes that nobody reads, in the `unread` field of the `initialized`
-  notification, so it can skip that work: an icon plugin with only a PDF renderer configured builds
-  no CSS.
+  writes that no hook or renderer of any configured plugin reads, whatever
+  formats the build makes, in the `unread` field of the `initialized`
+  notification, so it can skip that work: an icon plugin with only a PDF renderer
+  configured builds no CSS. One that is read in a format this build does not
+  make is not listed, since a result may be reused in a build that does.
 - **An entry for a collection the hook did not declare** in `writes` is
   dropped with a warning naming the hook (code `undeclared-entry`).
 - A reader of a collection nobody writes gets an empty list, with no
@@ -766,11 +775,28 @@ format, is drawn by nobody; renderers show its children.
 4. If there are nodes in the answers that plugins draw and the renderer does
    not keep, children included, the host has them drawn in the same way, and
    puts the results in their place, until none is left. It does not ask
-   again for a node a plugin did not draw, only for those within it. After 32 rounds it fails the request,
-   naming a kind that is left.
+   again for a node a plugin did not draw, only for those within it. After 32
+   rounds, or when the answers hold more than 100000 nodes to draw, it fails
+   the request, naming a kind that is left.
 5. The renderer gets the answer to `host/render` in the same shape as that
    of `draw`, with the node itself where no plugin drew it, and draws the
-   nodes in it.
+   nodes in it. It adds the `diagnostics` and `dependencies` of the answer
+   to those of its `render` result: the host does not, and without the
+   dependencies a cached page would not be made again when a file that a
+   drawing read changes.
+
+Only a renderer sends `host/render`, and only while it handles `render`. A
+plugin that handles `draw` sends neither `host/render` nor `host/parse`: it
+would wait for a request that may be waiting for it.
+
+`host/render` is answered with an error if a `draw` request fails, if its
+result has another number of items in `drawn` than the request has nodes, if
+drawings bring in nodes without end, or if the build does not make the
+format. The renderer then fails the `render` request with that error.
+
+The `source` of a span in the nodes, as of one in a diagnostic of a `draw`
+result, counts in the `sources` of the document being rendered. `draw` does
+not carry those: a plugin passes spans on as they are.
 
 `files` of a result are files that its nodes name, such as the image of an
 `image` node, as entries of the collection `files` are. The renderer puts

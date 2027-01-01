@@ -28,11 +28,13 @@
     },
     "extension": {
       "description": "File extension for the output, without the dot, e.g. `\"html\"`.",
-      "type": "string"
+      "type": "string",
+      "default": ""
     },
     "output": {
-      "description": "The rendered output. Sent as MessagePack `bin`. Not used for a\nformat without [`RenderFormat::pages`].",
+      "description": "The rendered output. Sent as MessagePack `bin`. Not used for a\nformat without [`RenderFormat::pages`], as `extension`: both may be\nomitted then.",
       "type": "array",
+      "default": [],
       "items": {
         "type": "integer",
         "format": "uint8",
@@ -41,10 +43,6 @@
       }
     }
   },
-  "required": [
-    "output",
-    "extension"
-  ],
   "$defs": {
     "Diagnostic": {
       "description": "A problem to report to the user, modeled on LSP diagnostics.",

@@ -74,8 +74,8 @@ pub fn outputs() -> io::Result<Vec<Output>> {
     request::<request::Collection>(&mut out, ex.collection_params, ());
     request::<request::Render>(&mut out, ex.render_params, ex.render_result);
     request::<request::HostParse>(&mut out, ex.host_parse_params, ex.host_parse_result);
-    request::<request::Draw>(&mut out, ex.draw_params, ex.draw_result.clone());
-    request::<request::HostRender>(&mut out, ex.host_render_params, ex.draw_result);
+    request::<request::Draw>(&mut out, ex.draw_params, ex.draw_result);
+    request::<request::HostRender>(&mut out, ex.host_render_params, ex.host_render_result);
     request::<request::Command>(&mut out, ex.command_params, ex.command_result);
     notification::<notification::Initialized>(&mut out, ex.initialized);
     notification::<notification::Exit>(&mut out, ());
