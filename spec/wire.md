@@ -1,6 +1,6 @@
 # lsdocs wire protocol
 
-Status: **protocol version `0.11.0`**, before 1.0: a minor version may
+Status: **protocol version `0.11.1`**, before 1.0: a minor version may
 break, a patch version only adds (see [Versions](#versions)).
 
 This document describes the bytes exchanged between the lsdocs host and a
@@ -24,7 +24,7 @@ build, and writes the output.
 
 ## Versions
 
-The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.11.0`). The host
+The protocol version is a semver `MAJOR.MINOR.PATCH` (`0.11.1`). The host
 and the plugin each state theirs in the handshake, so each knows the
 other's; the host ends the session if they are not compatible, by the
 caret rule:
@@ -62,7 +62,9 @@ may have `formats`, and its `reads` the data item `{"format": {}}` (see
 [Formats](#formats)). It also added the requests `draw` and `host/render`
 with `draws` of a node definition and `drawn` of `initialized` (see
 [Drawing nodes](#drawing-nodes)), `dependencies` of a `render` result, and
-`index` hooks that read `files`.
+`index` hooks that read `files`. `0.11.1` added `each` of a command (see
+[Commands](#commands)). An older host ignores it: a command that two
+plugins offer is then an error, as before.
 
 `0.10.0` added spans in other files: `sources` of a document and `source`
 of a span (see [Spans](#spans)). A plugin that ignored them would take a
@@ -255,7 +257,7 @@ capability the plugin does not have is omitted:
 | `max_concurrency` | | Most requests it handles at once. |
 | `cache` | | See [Caching](#caching). |
 | `defines` | `nodes`, `directives`, `roles` | Node kinds, directives and roles the plugin defines; see [Definitions and overrides](#definitions-and-overrides). |
-| `commands` | `name`, `summary` | The command-line tools the plugin offers; see [Commands](#commands). |
+| `commands` | `name`, `summary`, `each` | The command-line tools the plugin offers; see [Commands](#commands). |
 
 ## Lifecycle
 
@@ -816,6 +818,15 @@ A plugin may offer command-line tools of its own, run as `lsdocs <name>
 lists them in the `commands` capability, each with a `name`
 (`[a-z][a-z0-9-]*`) and a `summary` (one line of plain text).
 
+More than one plugin may offer a command of the same name if each of them
+sets `each` of it to `true`; else the name is an error. The host then runs
+the command for each of them, one after another in the order of the
+project's config, with the same arguments. It goes on after one that
+fails, and exits with the first exit code that is not 0. A plugin that
+fails without an exit code counts as 1. If the user interrupts a command,
+the host runs it for no more of them. `each` is for a command about the
+plugin's own part of a project, such as the fonts of its output.
+
 The host runs a command in a session of its own, over the `pipe`
 transport only (a plugin that declares commands must support `pipe`),
 so the plugin's stdin, stdout and stderr stay the user's terminal and
@@ -829,7 +840,7 @@ the plugin may use all three while the command runs. After
 `args` are the arguments after the command's name; `cwd` is the user's
 working directory, absolute (the plugin's own working directory is
 still the project directory). The result's `exit_code` is the
-command's, and the host exits with it. A name the plugin does not offer
+command's, and the host exits with it (for several plugins, see above). A name the plugin does not offer
 is error -32602. The host then sends `shutdown` and `exit`.
 
 ## Document shape

@@ -156,6 +156,10 @@
       "description": "A command-line tool a plugin offers.",
       "type": "object",
       "properties": {
+        "each": {
+          "description": "Whether the command is about the plugin's own part of a project, so\nthat it makes sense to run it for each of several plugins that offer\nit. If all of them say so, the host does. Else a name that more than\none plugin offers is an error.",
+          "type": "boolean"
+        },
         "name": {
           "description": "The command's name, as typed after `lsdocs`; see\n[`valid_command_name`].",
           "type": "string"

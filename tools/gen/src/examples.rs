@@ -520,10 +520,18 @@ impl Messages {
                             is_override: false,
                         }],
                     },
-                    commands: vec![CommandSpec {
-                        name: "rst-linter".into(),
-                        summary: "Lint reStructuredText files".into(),
-                    }],
+                    commands: vec![
+                        CommandSpec {
+                            name: "rst-linter".into(),
+                            summary: "Lint reStructuredText files".into(),
+                            each: false,
+                        },
+                        CommandSpec {
+                            name: "fonts".into(),
+                            summary: "List the fonts of the output, or update them".into(),
+                            each: true,
+                        },
+                    ],
                 },
                 config_files: vec!["lsdocs/toc/settings.toml".into()],
             },
