@@ -818,11 +818,13 @@ A plugin may offer command-line tools of its own, run as `lsdocs <name>
 lists them in the `commands` capability, each with a `name`
 (`[a-z][a-z0-9-]*`) and a `summary` (one line of plain text).
 
-More than one plugin may offer a command of the same name. If each of them
-sets `each` of it to `true`, the host runs the command for each of them,
-one after another in the order of the project's config, with the same
-arguments. It goes on after one that fails, and exits with the first exit
-code that is not 0. Else it is an error. `each` is for a command about the
+More than one plugin may offer a command of the same name if each of them
+sets `each` of it to `true`; else the name is an error. The host then runs
+the command for each of them, one after another in the order of the
+project's config, with the same arguments. It goes on after one that
+fails, and exits with the first exit code that is not 0. A plugin that
+fails without an exit code counts as 1. If the user interrupts a command,
+the host runs it for no more of them. `each` is for a command about the
 plugin's own part of a project, such as the fonts of its output.
 
 The host runs a command in a session of its own, over the `pipe`
@@ -838,7 +840,7 @@ the plugin may use all three while the command runs. After
 `args` are the arguments after the command's name; `cwd` is the user's
 working directory, absolute (the plugin's own working directory is
 still the project directory). The result's `exit_code` is the
-command's, and the host exits with it. A name the plugin does not offer
+command's, and the host exits with it (for several plugins, see above). A name the plugin does not offer
 is error -32602. The host then sends `shutdown` and `exit`.
 
 ## Document shape
