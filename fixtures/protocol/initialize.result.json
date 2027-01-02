@@ -1,5 +1,5 @@
 {
-  "protocol_version": "0.11.0",
+  "protocol_version": "0.11.1",
   "plugin": {
     "name": "transform-toc",
     "version": "0.1.0"
@@ -115,6 +115,11 @@
       {
         "name": "rst-linter",
         "summary": "Lint reStructuredText files"
+      },
+      {
+        "name": "fonts",
+        "summary": "List the fonts of the output, or update them",
+        "each": true
       }
     ]
   },

@@ -41,7 +41,7 @@ pub use shape::{CompoundShape, Field, NamedShape, Shape};
 
 /// Protocol version spoken by this crate, a semver `MAJOR.MINOR.PATCH`.
 /// See [`compatible`] and "Versions" in `spec/wire.md`.
-pub const PROTOCOL_VERSION: &str = "0.11.0";
+pub const PROTOCOL_VERSION: &str = "0.11.1";
 
 /// Whether peers speaking protocol versions `a` and `b` can talk, by the
 /// caret rule: the same minor version before 1.0 (`0.9.0` and `0.9.3`),
@@ -389,6 +389,12 @@ pub struct CommandSpec {
     pub name: String,
     /// What it does, in one line of plain text.
     pub summary: String,
+    /// Whether the command is about the plugin's own part of a project, so
+    /// that it makes sense to run it for each of several plugins that offer
+    /// it. If all of them say so, the host does. Else a name that more than
+    /// one plugin offers is an error.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub each: bool,
 }
 
 /// Whether `name` can name a command: `[a-z][a-z0-9-]*`.
@@ -1901,11 +1907,26 @@ mod tests {
             commands: vec![CommandSpec {
                 name: "rst-linter".into(),
                 summary: "Lint reStructuredText files".into(),
+                ..CommandSpec::default()
             }],
             ..Capabilities::default()
         };
         let back: Capabilities = msgpack::decode(&msgpack::encode(&caps).unwrap()).unwrap();
         assert_eq!(back, caps);
+    }
+
+    /// Peers of an older version neither send `each` nor expect it.
+    #[test]
+    fn commands_for_each_plugin() {
+        let plain = serde_json::json!({"name": "fonts", "summary": "s"});
+        let spec: CommandSpec = serde_json::from_value(plain.clone()).unwrap();
+        assert!(!spec.each);
+        assert_eq!(serde_json::to_value(&spec).unwrap(), plain);
+
+        let each = serde_json::json!({"name": "fonts", "summary": "s", "each": true});
+        let spec: CommandSpec = serde_json::from_value(each.clone()).unwrap();
+        assert!(spec.each);
+        assert_eq!(serde_json::to_value(&spec).unwrap(), each);
     }
 
     #[test]
@@ -2013,7 +2034,7 @@ mod tests {
         // A plugin that would drop what file a span is in.
         assert!(!compatible("0.9.1", PROTOCOL_VERSION));
         assert!(!compatible("0.10.2", PROTOCOL_VERSION));
-        assert_eq!(PROTOCOL_VERSION, "0.11.0");
+        assert_eq!(PROTOCOL_VERSION, "0.11.1");
     }
 
     use super::*;
